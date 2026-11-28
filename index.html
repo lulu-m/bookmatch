@@ -2083,7 +2083,12 @@ const navBar=(title,right)=>`<div style="display:grid;grid-template-columns:1fr 
    5. RENDU
    ========================================================= */
 const phone=document.getElementById("phone");
+// Chaque nouvel affichage de la page Découvrir (onglet, retour d'une fiche, réouverture) = une nouvelle visite
+let _onDisc=false;
 function render(){
+  const onDisc=S.mode==="app"&&T.tab==="decouvrir"&&!T.stack.length;
+  if(onDisc&&!_onDisc) newVisit();
+  _onDisc=onDisc;
   const keep={}; phone.querySelectorAll("[data-scroll]").forEach(el=>keep[el.dataset.scroll]=el.scrollTop);
   let h="";
   if(S.mode==="entry"){ S.mode="onb"; } if(false) h=vEntry();
@@ -3208,7 +3213,7 @@ const A={
   finishOnb(d){ S.mode="app"; S.onb.step="done"; T.tab="decouvrir"; T.stack=[]; T.sheet=null;
     try{ update(); }catch(err){ console.error(err); save(); location.reload(); return; }   // si l'affichage plante, on recharge directement dans l'app
     loadPool(); if(d.id) push("fiche",{id:d.id}); },
-  tab(d){ if(d.t==="decouvrir") newVisit(); T.tab=d.t; T.stack=[]; T.sheet=null; render(); const sc=phone.querySelector(".scroll"); if(sc) sc.scrollTop=0; },
+  tab(d){ if(d.t==="decouvrir"&&_onDisc) newVisit(); T.tab=d.t; T.stack=[]; T.sheet=null; render(); const sc=phone.querySelector(".scroll"); if(sc) sc.scrollTop=0; },
   open(d){ T.sheet=null; S.viewed[d.id]=(S.viewed[d.id]||0)+1; save(); push("fiche",{id:d.id}); },
   pop(){ pop(); }, closeSheet(){ closeSheet(); },
   // Découvrir
