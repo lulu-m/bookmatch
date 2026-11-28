@@ -2302,23 +2302,35 @@ document.addEventListener("visibilitychange",()=>{
 });
 const BC={visit:-1,src:null};   // livre en vedette de la visite en cours
 function becauseRail(p,exclude){
-  // Livre de départ : de préférence un livre aimé dans les univers choisis à l'accueil
-  // Livres de départ possibles : adorés, aimés, puis les autres livres lus (sans avis négatif)
+  // Livres de départ possibles : toute la bibliothèque (sauf livres non aimés ou abandonnés) + livres choisis à l'accueil
   const lu=Object.keys(S.prefs.univ).filter(u=>S.prefs.univ[u]===1);
-  let cand=[...new Set([...p.adored,...p.liked])].filter(id=>BY[id]);
-  if(cand.length<4) cand=[...cand,...Object.entries(S.lib).filter(([id,e])=>BY[id]&&e.status==="lu"&&e.feeling!=="pasaime"&&!cand.includes(id)).map(([id])=>id)];
+  const ok=id=>BY[id]&&!BY[id].future;
+  const cand=[...new Set([...p.adored,...p.liked,...((S.onb&&S.onb.picks)||[]),
+    ...Object.entries(S.lib).filter(([,e])=>e.feeling!=="pasaime"&&e.status!=="abandon").map(([id])=>id)])].filter(ok);
   const inLu=cand.filter(id=>BY[id].univ.some(u=>lu.includes(u)));
-  const srcs=inLu.length>=3?inLu:cand; if(!srcs.length) return null;
-  // Un nouveau livre en vedette à chaque visite de la page, jamais deux fois de suite le même
+  const srcs=inLu.length>=4?inLu:cand; if(!srcs.length) return null;
+  // À chaque visite de la page : le livre montré il y a le plus longtemps (ou jamais), jamais deux fois de suite le même
   if(BC.visit!==VISIT||!srcs.includes(BC.src)){
-    // Historique des livres déjà mis en vedette : on choisit celui montré il y a le plus longtemps (ou jamais)
     let hist=[]; try{ hist=JSON.parse(localStorage.getItem("bm-bc-hist")||"[]"); }catch(e){}
     const ago=id=>{ const i=hist.lastIndexOf(id); return i<0?-1:i; };
-    BC.src=srcs.map(id=>({id,a:ago(id),k:hash(id+":"+VISIT)})).sort((x,y)=>x.a-y.a||x.k-y.k)[0].id; BC.visit=VISIT;
-    hist=hist.filter(id=>id!==BC.src).concat(BC.src).slice(-30);
-    try{ localStorage.setItem("bm-bc-hist",JSON.stringify(hist)); }catch(e){}
+    BC.order=srcs.map(id=>({id,a:ago(id),k:hash(id+":"+VISIT)})).sort((x,y)=>x.a-y.a||x.k-y.k).map(x=>x.id);
+    if(BC.order.length>1&&BC.order[0]===hist[hist.length-1]) BC.order.push(BC.order.shift());
+    BC.visit=VISIT; BC.src=null;
   }
-  const src=BC.src;
+  // On prend le premier livre de départ qui a assez de livres proches à proposer
+  for(const id of (BC.src?[BC.src]:BC.order)){
+    const r=railFor(p,exclude,id,lu);
+    if(r){ if(BC.src!==id){ BC.src=id; let hist=[]; try{ hist=JSON.parse(localStorage.getItem("bm-bc-hist")||"[]"); }catch(e){}
+        hist=hist.filter(x=>x!==id).concat(id).slice(-40); try{ localStorage.setItem("bm-bc-hist",JSON.stringify(hist)); }catch(e){} }
+      return r; }
+  }
+  return null;
+}
+// Les livres proches d'un livre de départ, avec un titre de section fidèle à ce que le lecteur en a fait
+function railFor(p,exclude,src,lu){
+  const e=S.lib[src]||{};
+  const label=e.feeling==="coeur"||e.feeling==="aime"||(!e.status&&(S.onb.picks||[]).includes(src))?"Parce que vous avez aimé"
+    :e.status==="encours"?"Parce que vous lisez":e.status==="envie"||e.status==="alire"?"Parce que vous voulez lire":"Parce que vous avez lu";
   const s=BY[src];
   // Ce que le lecteur a dit aimer dans CE livre (raisons de l'accueil ou de l'avis) → axes à retrouver
   const why=(S.lib[src]&&S.lib[src].pos)||[], ax={};
@@ -2334,11 +2346,11 @@ function becauseRail(p,exclude){
       const inU=b.univ.some(u=>likedU.includes(u))||(b.univ.some(u=>s.univ.includes(u))&&!likedU.length);
       const pr=clamp(score(b,p).t*2.5,-1,1);
       return {b,si,s:.35*si+.3*pr+.2*fit(b)+(inU?.15:-.1)+(sameA&&why.includes("auteur")?.35:sameA?.1:0)}; })
-    .filter(x=>x.si>.3&&x.s>.3).sort((a,b)=>b.s-a.s)
-    .filter(x=>x.b.author!==s.author||++_sa<=(why.includes("auteur")?3:2)).slice(0,16)   // 2 livres du même auteur au plus, pour varier
-    .map(x=>({...x,v:x.s+(hash(x.b.id+":"+VISIT)%1000)/1000*.12})).sort((a,b)=>b.v-a.v).slice(0,8);
+    .filter(x=>x.si>.3&&x.s>.25).sort((a,b)=>b.s-a.s)
+    .filter(x=>x.b.author!==s.author||++_sa<=(why.includes("auteur")?3:2)).slice(0,24)   // 2 livres du même auteur au plus, pour varier
+    .map(x=>({...x,v:x.s+(hash(x.b.id+":"+VISIT)%1000)/1000*.6})).sort((a,b)=>b.v-a.v).slice(0,8);   // varie à chaque visite
   if(pool.length<3) return null;
-  return {src:s,items:pool.map(x=>({b:x.b,sub:x.b.author===s.author?"Même auteur":x.b.sub||x.b.genre}))};
+  return {src:s,label,items:pool.map(x=>({b:x.b,sub:x.b.author===s.author?"Même auteur":x.b.sub||x.b.genre}))};
 }
 // Ligne « … » : actions secondaires repliées (Similaires, Autre chose, Pas pour moi)
 const recMenu=id=>T.recMenu===id?`<div class="rec-menu"><button class="b b-ghost" data-a="similar" data-id="${id}">Similaires</button><button class="b b-ghost" data-a="other" data-id="${id}">Autre chose</button><button class="b b-ghost" data-a="notForMe" data-id="${id}">Pas pour moi</button></div>`:"";
@@ -2473,7 +2485,7 @@ function vDiscover(){
         <span class="t-sub muted">Ajoutez ${missLabel[missing[0]]} pour des recommandations plus justes.</span></button>`:""}
 
       ${bc?`<section style="margin-top:32px" aria-labelledby="bcT">
-        <div class="bc-head">${cover(bc.src,30,5)}<div>${AIMARK("Parce que vous avez aimé")}<h3 class="t-title3" id="bcT">${esc(bc.src.title)}</h3></div></div>
+        <div class="bc-head">${cover(bc.src,30,5)}<div>${AIMARK(bc.label)}<h3 class="t-title3" id="bcT">${esc(bc.src.title)}</h3></div></div>
         <div class="hrow" style="margin-top:12px">${bc.items.map(x=>bkTile(x.b,x.sub)).join("")}</div></section>`:""}
       <section style="margin-top:32px" aria-labelledby="moodT"><h3 class="t-title3" id="moodT">De quoi avez-vous envie ?</h3>
         <div class="mood-grid">${moods.slice(0,6).map(k=>`<button class="mood-tile" data-a="openMood" data-m="${k}">${esc(moodShort(k))}<span class="mood-chev" aria-hidden="true">${ico("chev")}</span></button>`).join("")}</div>
