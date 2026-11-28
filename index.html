@@ -1654,6 +1654,12 @@ S.ext=S.ext||{};                       // fiches des livres venus du catalogue (
 const REMOTE={};                       // résultats de recherche déjà reçus : requête → liste d'identifiants
 const RM_BAD=new Set();                // couvertures distantes floues ou absentes (on garde la couverture générée)
 // Transforme une fiche du catalogue en livre utilisable par l'app
+// Titre propre : sans « (Nouv. présentation) », « ; traduit de… », « / Auteur », ni caractères abîmés
+function cleanTitle(t){
+  t=(t||"").replace(/([A-Za-z])Â[^\sa-z]?(?=[a-z])/g,"$1œ").replace(/Å“/g,"œ").replace(/Ã©/g,"é").replace(/Ã¨/g,"è").replace(/Ã /g,"à");
+  t=t.replace(/\s*\((nouv|nouvelle|[ée]d\.|r[ée][ée]d)[^)]*\).*$/i,"").replace(/\s+;\s.*$/,"").replace(/\s+\/\s.*$/,"").replace(/\s*:\s*roman$/i,"").trim();
+  return t||"Sans titre";
+}
 function addExt(r){
   if(!r||!r.id) return null;
   const known=BY[r.id];
@@ -1661,8 +1667,8 @@ function addExt(r){
   const tagged=(r.level||0)>=1||!!r.tagged_at||(r.univ&&r.univ.length>0);
   const f={}; Object.entries(r.f||{}).forEach(([k,v])=>f[k]=v>1?v/10:v);   // notes 0-10 → 0-1
   const b=known||{};
-  Object.assign(b,{id:r.id,title:r.title,author:r.author||"Auteur inconnu",univ:(r.univ&&r.univ.length?r.univ:[]),sub:r.sub||"",themes:r.themes||[],
-    year:r.year||null,pages:r.pages||null,f,sum:r.summary||r.sum||"",cover:r.cover_url||r.cover||null,ext:true,tagged});
+  Object.assign(b,{id:r.id,title:cleanTitle(r.title),author:r.author||"Auteur inconnu",univ:(r.univ&&r.univ.length?r.univ:[]),sub:r.sub||"",themes:r.themes||[],
+    year:r.year||null,pages:r.pages||null,f,sum:r.summary||r.sum||"",cover:r.cover_url||r.cover||null,ext:true,tagged,pop:r.popularity??b.pop??null});
   b.genre=b.sub||b.univ[0]||"Livre";
   b.ed=b.ed||{gf:{price:0,avail:true},poche:{price:0,avail:true},ebook:{price:0,avail:true},audio:{price:0,avail:false}};
   if(!known){ BOOKS.push(b); BY[b.id]=b; }
@@ -1739,7 +1745,7 @@ const remoteIds=q=>REMOTE[norm((q||"").trim())]||[];
 async function loadPool(){ try{
   const u=Object.entries(S.prefs.univ||{}).filter(([,v])=>v===1).map(([k])=>k);
   const filt=u.length?`&univ=ov.${encodeURIComponent("{"+u.map(x=>'"'+x+'"').join(",")+"}")}`:"";
-  const sel="id,title,author,year,pages,univ,sub,themes,f,cover_url,level";
+  const sel="id,title,author,year,pages,univ,sub,themes,f,cover_url,level,popularity";
   const get=async(q,n)=>{ const r=await fetch(`${API}/rest/v1/books?select=${sel}&source=neq.curated&level=gte.1${q}&order=popularity.desc&limit=${n}`,{headers:{apikey:ANON}}); const rows=await r.json(); if(Array.isArray(rows)) rows.forEach(addExt); };
   await Promise.all([get(filt,u.length?2500:1500), get("",800)]);   // vos univers + les plus lus de tous les univers (pour la découverte)
   render();
@@ -2289,11 +2295,25 @@ document.addEventListener("visibilitychange",()=>{
   if(document.hidden){ _hiddenAt=Date.now(); return; }
   if(_hiddenAt&&Date.now()-_hiddenAt>30000&&S.mode==="app"){ newVisit(); render(); }
 });
+const BC={visit:-1,src:null};   // livre en vedette de la visite en cours
 function becauseRail(p,exclude){
   // Livre de départ : de préférence un livre aimé dans les univers choisis à l'accueil
-  const lu=Object.keys(S.prefs.univ).filter(u=>S.prefs.univ[u]===1), cand=[...p.adored,...p.liked].filter(id=>BY[id]);
-  const inLu=cand.filter(id=>BY[id].univ.some(u=>lu.includes(u))), srcs=inLu.length?inLu:cand; if(!srcs.length) return null;
-  const src=srcs[VISIT%srcs.length];   // un livre différent à chaque visite
+  // Livres de départ possibles : adorés, aimés, puis les autres livres lus (sans avis négatif)
+  const lu=Object.keys(S.prefs.univ).filter(u=>S.prefs.univ[u]===1);
+  let cand=[...new Set([...p.adored,...p.liked])].filter(id=>BY[id]);
+  if(cand.length<4) cand=[...cand,...Object.entries(S.lib).filter(([id,e])=>BY[id]&&e.status==="lu"&&e.feeling!=="pasaime"&&!cand.includes(id)).map(([id])=>id)];
+  const inLu=cand.filter(id=>BY[id].univ.some(u=>lu.includes(u)));
+  const srcs=inLu.length>=3?inLu:cand; if(!srcs.length) return null;
+  // Un nouveau livre en vedette à chaque visite de la page, jamais deux fois de suite le même
+  if(BC.visit!==VISIT||!srcs.includes(BC.src)){
+    // Historique des livres déjà mis en vedette : on choisit celui montré il y a le plus longtemps (ou jamais)
+    let hist=[]; try{ hist=JSON.parse(localStorage.getItem("bm-bc-hist")||"[]"); }catch(e){}
+    const ago=id=>{ const i=hist.lastIndexOf(id); return i<0?-1:i; };
+    BC.src=srcs.map(id=>({id,a:ago(id),k:hash(id+":"+VISIT)})).sort((x,y)=>x.a-y.a||x.k-y.k)[0].id; BC.visit=VISIT;
+    hist=hist.filter(id=>id!==BC.src).concat(BC.src).slice(-30);
+    try{ localStorage.setItem("bm-bc-hist",JSON.stringify(hist)); }catch(e){}
+  }
+  const src=BC.src;
   const s=BY[src];
   // Ce que le lecteur a dit aimer dans CE livre (raisons de l'accueil ou de l'avis) → axes à retrouver
   const why=(S.lib[src]&&S.lib[src].pos)||[], ax={};
@@ -2302,12 +2322,15 @@ function becauseRail(p,exclude){
   const fit=b=>axW?Object.entries(ax).reduce((a,[f,w])=>a+w*(b.f[f]||0),0)/axW:0;
   const likedU=Object.keys(S.prefs.univ).filter(u=>S.prefs.univ[u]===1);
   // Score : proche du livre, mais aussi des univers choisis à l'accueil et des raisons données
+  let _sa=0;
   const pool=BOOKS.filter(b=>!b.future&&!(b.ext&&!b.tagged)&&!S.lib[b.id]&&!S.hidden[b.id]&&!exclude.includes(b.id)&&!rejected(b))
+    .filter(b=>!/photograph|atlas|journal de route|correspondance|lettres? (à|inédites)|œuvres complètes|intégrale|coloriage|cahier|: a |\bthe\b|\bjourney\b/i.test(b.title))   // pas des livres de lecture
     .map(b=>{ const si=sim(b,s), sameA=b.author===s.author;
       const inU=b.univ.some(u=>likedU.includes(u))||(b.univ.some(u=>s.univ.includes(u))&&!likedU.length);
       const pr=clamp(score(b,p).t*2.5,-1,1);
       return {b,si,s:.35*si+.3*pr+.2*fit(b)+(inU?.15:-.1)+(sameA&&why.includes("auteur")?.35:sameA?.1:0)}; })
-    .filter(x=>x.si>.3&&x.s>.3).sort((a,b)=>b.s-a.s).slice(0,16)
+    .filter(x=>x.si>.3&&x.s>.3).sort((a,b)=>b.s-a.s)
+    .filter(x=>x.b.author!==s.author||++_sa<=(why.includes("auteur")?3:2)).slice(0,16)   // 2 livres du même auteur au plus, pour varier
     .map(x=>({...x,v:x.s+(hash(x.b.id+":"+VISIT)%1000)/1000*.12})).sort((a,b)=>b.v-a.v).slice(0,8);
   if(pool.length<3) return null;
   return {src:s,items:pool.map(x=>({b:x.b,sub:x.b.author===s.author?"Même auteur":x.b.sub||x.b.genre}))};
@@ -3185,7 +3208,7 @@ const A={
   finishOnb(d){ S.mode="app"; S.onb.step="done"; T.tab="decouvrir"; T.stack=[]; T.sheet=null;
     try{ update(); }catch(err){ console.error(err); save(); location.reload(); return; }   // si l'affichage plante, on recharge directement dans l'app
     loadPool(); if(d.id) push("fiche",{id:d.id}); },
-  tab(d){ T.tab=d.t; T.stack=[]; T.sheet=null; render(); const sc=phone.querySelector(".scroll"); if(sc) sc.scrollTop=0; },
+  tab(d){ if(d.t==="decouvrir") newVisit(); T.tab=d.t; T.stack=[]; T.sheet=null; render(); const sc=phone.querySelector(".scroll"); if(sc) sc.scrollTop=0; },
   open(d){ T.sheet=null; S.viewed[d.id]=(S.viewed[d.id]||0)+1; save(); push("fiche",{id:d.id}); },
   pop(){ pop(); }, closeSheet(){ closeSheet(); },
   // Découvrir
