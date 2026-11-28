@@ -963,6 +963,18 @@ html,body{font-family:var(--ui)}
 #phone .cv-img img.fade{opacity:0;transition:opacity .18s ease-out}
 #phone .cv-img img.fade.in{opacity:1}
 @media (prefers-reduced-motion:reduce){#phone .cv-img img.fade{transition:none}}
+
+/* Nouveautés de vos auteurs */
+#phone .nw-chips{display:flex;gap:8px;overflow-x:auto;margin:16px -20px 4px;padding:0 20px 4px;scrollbar-width:none}
+#phone .nw-chips::-webkit-scrollbar{display:none}
+#phone .nw-chips .tag{flex:none;min-height:36px;padding:6px 16px;font-size:15px;white-space:nowrap}
+#phone .nw-chips .tag.on{background:var(--ink);color:#fff;border-color:var(--ink) !important}
+#phone .nw .nw-why{display:block;margin-top:2px;color:var(--muted,#6b6b6b);font-style:normal}
+#phone .nw .nw-soon{display:inline-block;padding:1px 8px;margin-right:2px;border-radius:999px;border:1px solid currentColor;font-size:12px;line-height:18px;vertical-align:1px}
+#phone .nw-skel i{display:block;width:56px;height:84px;border-radius:4px;background:#eee}
+#phone .nw-skel span{display:flex;flex-direction:column;gap:8px}
+#phone .nw-skel b{display:block;height:12px;width:70%;border-radius:6px;background:#eee}
+#phone .nw-skel b+b{width:45%}#phone .nw-skel b+b+b{width:55%}
 </style>
 <link rel="preload" as="image" href="sprites/s0.jpg"><link rel="preload" as="image" href="sprites/s1.jpg">
 </head>
@@ -1623,6 +1635,7 @@ async function pullProfile(){
       S=Object.assign(fresh(),remote); Object.values(S.ext||{}).forEach(addExt);
       try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}
       Object.assign(T,{tab:"decouvrir",stack:[]}); render(); loadPool();
+
     } else if(S.mode==="app") pushProfile(true);
   }catch(e){}
 }
@@ -1732,6 +1745,64 @@ async function loadPool(){ try{
   render();
 }catch(e){} }
 loadPool();
+/* =========================================================
+   NOUVEAUTÉS DE VOS AUTEURS : vrais livres parus depuis 18 mois (BnF), chez les auteurs du lecteur
+   ========================================================= */
+const firstAuthor=a=>(a||"").split(/ et |, /)[0].trim();
+// Les auteurs qui comptent pour le lecteur, du plus important au moins important
+function myAuthors(list){
+  const sc={}, src={};
+  const add=(a,n,id)=>{ a=firstAuthor(a); if(!a||a==="Auteur inconnu") return; sc[a]=(sc[a]||0)+n; if(id&&n>0&&(!src[a]||n>=3)) src[a]=id; };
+  (S.prefs.authors||[]).forEach(a=>add(a,6));                                    // auteurs favoris
+  Object.entries(S.lib).forEach(([id,e])=>{ const b=BY[id]; if(!b) return;
+    const w=e.feeling==="coeur"?5:e.feeling==="aime"?3:e.feeling==="pasaime"?-4:e.status==="encours"?3:e.status==="abandon"?-3:e.status==="lu"?2:1;
+    add(b.author,w,(e.status==="lu"||e.status==="encours")?id:null); });
+  (S.follow||[]).forEach(id=>BY[id]&&add(BY[id].author,3));
+  let names=Object.entries(sc).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]).map(([a])=>a);
+  const mine=names.length>0;
+  // Pas encore de lectures : les auteurs de vos recommandations
+  if(names.length<4) (list||[]).forEach(x=>{ const a=firstAuthor(x.b.author); if(a&&!names.includes(a)&&names.length<6) names.push(a); });
+  return {names:names.slice(0,8),src,mine};
+}
+const NEWS=(()=>{ try{ return JSON.parse(localStorage.getItem("bm-news")||"null")||{}; }catch(e){ return {}; } })();
+function loadNews(names){
+  const k=names.join("|"); if(!k||NEWS._busy===k||NEWS.failed===k) return;
+  const fresh=NEWS.k===k&&Date.now()-(NEWS.t||0)<12*3600e3;
+  if(NEWS.k===k&&NEWS.items) NEWS.items.forEach(newsBook);
+  if(fresh) return;
+  NEWS._busy=k;
+  fetch(`${API}/functions/v1/author-news?a=${encodeURIComponent(k)}`).then(r=>r.json()).then(d=>{
+    NEWS.k=k; NEWS.t=Date.now(); NEWS.items=(d.items||[]).map(({summary,...it})=>it); NEWS._busy=null;   // résumé non gardé : la fiche le recharge
+    try{ localStorage.setItem("bm-news",JSON.stringify({k:NEWS.k,t:NEWS.t,items:NEWS.items})); }catch(e){}
+    NEWS.items.forEach(newsBook); render();
+  }).catch(()=>{ NEWS._busy=null; NEWS.failed=k; render(); });
+}
+// Une nouveauté devient un livre de l'app (fiche, envies, recommandations)
+function newsBook(it){
+  const b=addExt({...it,cover_url:it.cover_url}); if(!b) return null;
+  if(!b.ext) return b;                                     // livre déjà présent dans l'app
+  b.year=parseInt(it.date)||b.year; if(it.precise) b.recent=it.date; b.fmt=it.fmt;
+  return b;
+}
+// Lignes à afficher : nouveautés trouvées + sorties connues de l'app, sans doublon
+function newsRows(names){
+  const ln=new Set(names.map(a=>norm(lastName(a))));
+  const key=b=>norm(b.title).split(" ").slice(0,4).join(" ")+"|"+norm(lastName(b.author));
+  const rows=[], seen=new Set();
+  const push=(b,date,precise,fmt)=>{ if(!b||S.hidden[b.id]||/conversations? avec|entretiens?|conf[ée]rences|l'int[ée]grale/i.test(b.title)) return; const k=key(b); if(seen.has(k)) return; seen.add(k);
+    rows.push({b,date,precise,fmt,a:names.find(a=>norm(lastName(a))===norm(lastName(b.author)))||firstAuthor(b.author)}); };
+  BOOKS.filter(b=>b.recent&&!b.ext&&ln.has(norm(lastName(b.author)))).forEach(b=>push(b,b.recent,true,"Grand format"));
+  if(NEWS.k===names.join("|")) (NEWS.items||[]).forEach(it=>push(BY[it.id],it.date,it.precise,it.fmt));
+  // Les plus récentes d'abord (une date précise passe avant une simple année)
+  const rank=r=>(r.fmt==="Poche"?1:0);
+  return rows.sort((x,y)=>y.date.slice(0,4).localeCompare(x.date.slice(0,4))||rank(x)-rank(y)||(y.precise-x.precise)||y.date.localeCompare(x.date));
+}
+function newsDate(r){
+  const td=today();
+  if(r.precise) return r.date>td?`Sortie le ${fdate(r.date)}`:fdate(r.date);
+  return +r.date>+td.slice(0,4)?`À paraître en ${r.date}`:`Paru en ${r.date}`;
+}
+
 
 /* Définition courte de chaque univers (cartes de l'onboarding) */
 const UDEF={
@@ -2311,6 +2382,35 @@ function rcCard(x,p,i){
       <p class="rc-why"><span>${esc(shortWhy(b,p,x.r))}</span></p>
     </div></article>`;
 }
+/* Section « Nouveautés de vos auteurs » : filtre par auteur, date et format, raison, marque-page */
+function newsSection(au){
+  if(!au.names.length) return "";
+  const all=newsRows(au.names), busy=NEWS._busy===au.names.join("|")&&!(NEWS.k===au.names.join("|"));
+  const authors=au.names.filter(a=>all.some(r=>r.a===a));
+  const f=authors.includes(T.newsA)?T.newsA:"";
+  let rows=f?all.filter(r=>r.a===f):all;
+  if(!f){ const per={}; rows=rows.map(r=>({r,k:(per[r.a]=(per[r.a]||0)+1)})).filter(x=>x.k<=2).sort((x,y)=>x.k-y.k).map(x=>x.r); }   // un livre par auteur, puis un second   // « Tous » : 3 livres au plus par auteur, pour varier
+  const n=rows.length, shown=T.newsMore?rows:rows.slice(0,4);
+  const td=today();
+  const said=new Set();
+  const line=r=>{ const soon=r.precise?r.date>td:+r.date>+td.slice(0,4);
+    const why=!f&&!said.has(r.a)&&said.add(r.a)&&au.src[r.a]&&BY[au.src[r.a]]?`<span class="nw-why">Vous avez lu « ${esc(BY[au.src[r.a]].title)} »</span>`:"";
+    return `${soon?`<span class="nw-soon">À paraître</span> `:""}${esc(r.fmt)} · ${newsDate(r)}${why}`; };
+  const sub=au.mine?`Parus ces 18 derniers mois chez ${authors.length>1?`les ${authors.length} auteurs`:"l'auteur"} que vous lisez.`:"Chez les auteurs de vos recommandations, en attendant vos premières lectures.";
+  return `<section class="nw" style="margin-top:32px" aria-labelledby="nwT">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><h3 class="t-title3" id="nwT">Nouveautés de vos auteurs</h3>${n?`<span class="t-foot muted">${n}</span>`:""}</div>
+    <p class="t-sub muted" style="margin-top:4px">${sub}</p>
+    ${authors.length>1?`<div class="nw-chips" role="tablist" aria-label="Filtrer par auteur">
+      <button class="tag${f?"":" on"}" role="tab" aria-selected="${!f}" data-a="newsA" data-q="">Tous</button>
+      ${authors.map(a=>`<button class="tag${f===a?" on":""}" role="tab" aria-selected="${f===a}" data-a="newsA" data-q="${esc(a)}">${esc(a)}</button>`).join("")}</div>`:""}
+    <div class="nw-list">${shown.map(r=>bkRowAct(r.b,markBtn(r.b),line(r))).join("")}
+      ${busy&&!n?[0,1,2].map(()=>`<div class="brow nw-skel" aria-hidden="true"><i></i><span><b></b><b></b><b></b></span></div>`).join(""):""}</div>
+    ${busy&&!n?`<p class="t-foot muted" style="margin-top:8px">Recherche des dernières parutions…</p>`:""}
+    ${!busy&&!n?`<p class="t-sub muted" style="padding:16px 0">${NEWS.failed===au.names.join("|")?"Impossible de charger les nouveautés pour l'instant.":"Pas de nouveauté récente chez vos auteurs."}</p>`:""}
+    ${f?`<button class="b b-text" data-a="sqAuthor" data-q="${esc(f)}" style="margin-top:8px">Tous les livres de ${esc(f)}</button>`
+      :n>4?`<button class="b b-text" data-a="newsMore" style="margin-top:8px">${T.newsMore?"Voir moins":`Voir les ${n} nouveautés`}</button>`:""}
+  </section>`;
+}
 function vDiscover(){
   const p=derive(); const {list}=heroPick(p); const hero=list[0];
   if(hero&&!S.history.find(x=>x.id===hero.b.id)){ S.history.unshift({id:hero.b.id,action:"Proposé",date:today()}); save(); }
@@ -2322,7 +2422,7 @@ function vDiscover(){
   const pistes=[...(disc?[disc.u]:[]),...otherU.filter(u=>!disc||u!==disc.u)].slice(0,5);
   const moods=profileMoods(list);
   const others=seeded(list.slice(1,15),T.seed).filter(x=>!disc||x.b.id!==disc.b.id).slice(0,8);
-  const upcoming=BOOKS.filter(b=>b.recent).map(b=>({b,date:b.recent,fmt:"Grand format"})).sort((a,b)=>b.date.localeCompare(a.date));
+  const au=myAuthors(list); loadNews(au.names); const news=newsSection(au);
   const missing=Object.entries(comp.parts).filter(([,v])=>v<1).map(([k])=>k);
   const missLabel={A:"vos univers",B:"vos préférences d'écriture",C:"vos humeurs favorites",D:"vos habitudes de lecture",E:"quelques avis de lecture",F:"vos formats préférés"};
   return `<div class="scroll ${(T.sq||"").trim()?"has-q":""}" data-scroll="disc"><div class="pad">${largeHead("Découvrir")}
@@ -2350,8 +2450,7 @@ function vDiscover(){
       <section style="margin-top:32px" aria-labelledby="moodT"><h3 class="t-title3" id="moodT">De quoi avez-vous envie ?</h3>
         <div class="mood-grid">${moods.slice(0,6).map(k=>`<button class="mood-tile" data-a="openMood" data-m="${k}">${esc(moodShort(k))}<span class="mood-chev" aria-hidden="true">${ico("chev")}</span></button>`).join("")}</div>
         <button class="b b-text" data-a="explore" style="margin-top:4px">Explorer un autre univers</button></section>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:32px"><h3 class="t-title3">Nouveautés de vos auteurs</h3></div>
-      <div>${upcoming.map(u=>bkRow(u.b,null,`${u.fmt} · ${fdate(u.date)}`)).join("")}</div>
+      ${news}
     </div><div class="tabspace"></div></div>`;
 }
 
@@ -3068,6 +3167,8 @@ const A={
   authorF(d){ const top=T.stack[T.stack.length-1]; if(top&&top.v==="author"){ top.f=d.f; T.anim=null; render(); } },
   favAuthorToggle(d){ const L=S.prefs.authors; if(L.includes(d.q)) S.prefs.authors=L.filter(x=>x!==d.q); else L.push(d.q); update(); },
   sqOpen(d){ const i=document.getElementById("smartQ"); if(i) i.blur(); push("fiche",{id:d.id}); },
+  newsA(d){ T.newsA=d.q||""; T.newsMore=false; T.anim=null; render(); },
+  newsMore(){ T.newsMore=!T.newsMore; T.anim=null; render(); },
   sqAuthor(d){ const i=document.getElementById("smartQ"); if(i) i.blur(); push("author",{a:d.q}); },
   trySearch(d){ T.sq=d.q; T.sqOn=true; const i=document.getElementById("smartQ"); if(i){ i.value=d.q; } sqRefresh(); },
   pickMood(d){ T.mood=d.m; T.sq=""; T.sqOn=false; T.stack=[]; render(); const sc=phone.querySelector(".scroll"); if(sc) sc.scrollTop=0; },
