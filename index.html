@@ -1726,11 +1726,12 @@ function wikiPlot(txt){
   if(!m) return "";
   return m[2].replace(/\n===+\s*([^=\n]+)\s*===+\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
 }
-async function loadSummary(b){
+async function loadSummary(b,quiet){
   b._sq=1;
   const c=SUMC[b.id]; if(c){ b.long=c.s; b.sumSrc=c.src; b.sumUrl=c.url; b._sq=2; return; }
   const tmo=(p,ms=7000)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]);
-  const done=()=>{ b._sq=2; render(); };
+  // En arrière-plan, on ne redessine que si la fiche de ce livre est ouverte
+  const done=()=>{ b._sq=2; const top=T.stack[T.stack.length-1]; if(!quiet||(top&&top.v==="fiche"&&top.id===b.id)) render(); };
   const last=norm((b.author||"").split(",")[0].trim().split(/\s+/).pop()||""), nt=norm(b.title);
   let isbn=(b.id.match(/^isbn-(\d{13})$/)||[])[1]||"";
   try{
@@ -2511,6 +2512,18 @@ function tintCards(){
   });
 }
 const _rTint=window.render; window.render=function(){ const r=_rTint.apply(this,arguments); try{ tintCards(); document.querySelectorAll(".tint-under").forEach(sizeTint); }catch(e){} return r; };
+
+// Résumés chargés à l'avance pour les livres affichés à l'écran : la fiche s'ouvre avec son résumé
+const PREQ=[]; let preBusy=0;
+function prefetchSummaries(){
+  const ids=[...new Set([...phone.querySelectorAll("[data-a=open][data-id],[data-a=wish][data-id],[data-a=unwish][data-id]")].map(e=>e.dataset.id))];
+  for(const id of ids){ const b=BY[id]; if(!b||b._sq||b.long||(b.sum&&b.sum.length>=LONG)||PREQ.includes(b)) continue; PREQ.push(b); if(PREQ.length>=16) break; }
+  const next=()=>{ if(preBusy>=2||!PREQ.length) return; const b=PREQ.shift(); if(b._sq||b.long){ next(); return; }
+    preBusy++; loadSummary(b,true).finally(()=>{ preBusy--; setTimeout(next,150); }); next(); };
+  next();
+}
+let _preT=null;
+const _rPre=window.render; window.render=function(){ const r=_rPre.apply(this,arguments); clearTimeout(_preT); _preT=setTimeout(()=>{ try{ prefetchSummaries(); }catch(e){} },800); return r; };
 function rcCard(x,p,i){
   const b=x.b;
   return `<article class="rc-card" aria-label="${i+1} sur 10 : ${esc(b.title)}">
