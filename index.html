@@ -985,6 +985,9 @@ html,body{font-family:var(--ui)}
 @keyframes bcIn{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
 @keyframes bcFade{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){#phone .bc-swap .hrow>*,#phone .bc-swap .bc-head{animation:none}}
+
+/* Lien « Voir toutes les nouveautés » : souligné pour être repéré comme une action */
+#phone .nw-more{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
 </style>
 <link rel="preload" as="image" href="sprites/s0.jpg"><link rel="preload" as="image" href="sprites/s1.jpg">
 </head>
@@ -2519,8 +2522,8 @@ function newsSection(au){
       ${busy&&!n?[0,1,2].map(()=>`<div class="brow nw-skel" aria-hidden="true"><i></i><span><b></b><b></b><b></b></span></div>`).join(""):""}</div>
     ${busy&&!n?`<p class="t-foot muted" style="margin-top:8px">Recherche des dernières parutions…</p>`:""}
     ${!busy&&!n?`<p class="t-sub muted" style="padding:16px 0">${NEWS.failed===au.names.join("|")?"Impossible de charger les nouveautés pour l'instant.":"Pas de nouveauté récente chez vos auteurs."}</p>`:""}
-    ${f?`<button class="b b-text" data-a="sqAuthor" data-q="${esc(f)}" style="margin-top:8px">Tous les livres de ${esc(f)}</button>`
-      :n>4?`<button class="b b-text" data-a="newsMore" style="margin-top:8px">${T.newsMore?"Voir moins":"Voir toutes les nouveautés"}</button>`:""}
+    ${f?`<button class="b b-text nw-more" data-a="sqAuthor" data-q="${esc(f)}" style="margin-top:8px">Tous les livres de ${esc(f)}</button>`
+      :n>4?`<button class="b b-text nw-more" data-a="newsMore" style="margin-top:8px">${T.newsMore?"Voir moins":"Voir toutes les nouveautés"}</button>`:""}
   </section>`;
 }
 function vDiscover(){
