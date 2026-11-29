@@ -1955,8 +1955,10 @@ const rejected=b=>b.univ.some(x=>S.prefs.univ[x]===-1);
 const KEPT={};
 const inWish=id=>!!(S.lib[id]&&S.lib[id].status==="envie");
 const markBtn=b=>{ const on=inWish(b.id); return `<button class="rec-mark${on?" on":""}" data-a="${on?"unwish":"wish"}" data-id="${b.id}" aria-pressed="${on}" aria-label="${on?"Retirer « "+esc(b.title)+" » de vos envies":"Ajouter « "+esc(b.title)+" » à vos envies"}">${ico(on?"markOn":"mark")}</button>`; };
+// Guides pratiques, manuels, livres de droit ou de cours : trouvables par la recherche, jamais recommandés
+const PRACTICAL=/pour les nuls|\bguide (pratique|de |d'|du |des |illustr)|\bmanuel (de |d'|des |du |élémentaire|visuel)|\bdroit (constitutionnel|p[ée]nal|des |du |civil|international|administratif|fiscal)|^droit |tests psychotechniques|exercices de|\batlas\b|dictionnaire|^catalogue|grossesse|allaitement|r[ée]gime (minceur|alimentaire)|recettes|ressources humaines|\bpnl\b|marketing|code de la route|annales|\bcahier/i;
 function candidates(p,opts={}){
-  return BOOKS.filter(b=>!b.future&&!(b.ext&&!b.tagged)&&(!S.lib[b.id]||(KEPT[b.id]&&inWish(b.id)))&&!S.hidden[b.id]&&(opts.allowRejected||!rejected(b)))
+  return BOOKS.filter(b=>!b.future&&!(b.ext&&!b.tagged)&&(!S.lib[b.id]||(KEPT[b.id]&&inWish(b.id)))&&!S.hidden[b.id]&&!(b.ext&&PRACTICAL.test(b.title))&&(opts.allowRejected||!rejected(b)))
     // à score presque égal, on mélange livres analysés à la main et livres du catalogue (ordre stable sur la journée)
     .map(b=>({b,r:score(b,p),k:hash(b.id+new Date().toDateString())})).sort((x,y)=>(Math.round(y.r.t*40)-Math.round(x.r.t*40))||(x.k-y.k));
 }
@@ -2422,7 +2424,7 @@ function railFor(p,exclude,src,lu){
   const likedU=Object.keys(S.prefs.univ).filter(u=>S.prefs.univ[u]===1);
   // Score : proche du livre, mais aussi des univers choisis à l'accueil et des raisons données
   let _sa=0; const _seen=new Set();
-  const pool=BOOKS.filter(b=>!b.future&&!(b.ext&&!b.tagged)&&!S.lib[b.id]&&!S.hidden[b.id]&&!exclude.includes(b.id)&&!rejected(b)&&!(BC.avoid&&(BC.avoid.has(b.id)||BC.avoid.has(workKey(b)))))
+  const pool=BOOKS.filter(b=>!b.future&&!(b.ext&&!b.tagged)&&!S.lib[b.id]&&!S.hidden[b.id]&&!exclude.includes(b.id)&&!rejected(b)&&!(BC.avoid&&(BC.avoid.has(b.id)||BC.avoid.has(workKey(b))))&&!(b.ext&&PRACTICAL.test(b.title)))
     .filter(b=>!/photograph|atlas|journal de route|correspondance|lettres? (à|inédites)|œuvres complètes|intégrale|coloriage|cahier|: a |\bthe\b|\bjourney\b/i.test(b.title))   // pas des livres de lecture
     .map(b=>{ const si=sim(b,s), sameA=b.author===s.author;
       const inU=b.univ.some(u=>likedU.includes(u))||(b.univ.some(u=>s.univ.includes(u))&&!likedU.length);
