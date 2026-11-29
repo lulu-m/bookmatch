@@ -1739,7 +1739,10 @@ async function loadSummary(b){
       if(d&&d[0]){ isbn=isbn||d[0].isbn13||""; const t=d[0].summary||"";
         if(t.length>=LONG){ putSum(b,t,d[0].summary_src||""); return done(); }
         if(t&&!b.sum) b.sum=t; } }
-    // 2) Google Books : présentation de l'éditeur, en français de préférence
+    // 2) Notre serveur : présentation de l'éditeur via Google Books (avec la clé), gardée ensuite dans le catalogue
+    const fs=await tmo(fetch(`${API}/functions/v1/book-summary?`+new URLSearchParams({id:b.id,t:b.title,a:b.author||"",isbn})).then(r=>r.json()),9000);
+    if(fs&&fs.summary&&fs.summary.length>=LONG-50){ putSum(b,fs.summary,fs.src||"google"); return done(); }
+    // 3) Google Books depuis le téléphone (sans clé : souvent refusé quand le quota partagé est épuisé)
     const gq=isbn?["isbn:"+isbn]:[];
     gq.push(`intitle:"${b.title}"`+(last?` inauthor:${last}`:""));
     for(const q of gq){
@@ -1748,7 +1751,7 @@ async function loadSummary(b){
       const best=(r&&r.items||[]).map(x=>x.volumeInfo).filter(ok).sort((a,b)=>b.description.length-a.description.length)[0];   // la présentation la plus complète
       if(best&&best.description.length>=LONG-50){ putSum(b,clean(best.description),"google"); return done(); }
     }
-    // 3) Wikipédia : la section « Résumé » de l'article du livre, sinon son introduction
+    // 4) Wikipédia : la section « Résumé » de l'article du livre, sinon son introduction
     for(const q of [`"${b.title}" ${last}`,`intitle:"${b.title}"`]){
       const w=await tmo(fetch("https://fr.wikipedia.org/w/api.php?origin=*&format=json&action=query&generator=search&gsrlimit=4&prop=extracts|info&inprop=url&explaintext=1&exsectionformat=wiki&gsrsearch="+encodeURIComponent(q)).then(r=>r.json()));
       const pg=w&&w.query&&Object.values(w.query.pages).sort((a,b)=>a.index-b.index).find(p=>p.extract&&p.extract.length>200&&norm(p.title).includes(nt.slice(0,10))&&(!last||norm(p.extract.slice(0,1500)).includes(last))
