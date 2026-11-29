@@ -2479,10 +2479,12 @@ function dominant(img){
   return best&&best[3]>2?[best[0]/best[3],best[1]/best[3],best[2]/best[3]].map(Math.round):[all[0]/all[3],all[1]/all[3],all[2]/all[3]].map(Math.round);
 }
 const hexRgb=h=>{ const m=(h||"").replace("#",""); return m.length===6?[0,2,4].map(i=>parseInt(m.slice(i,i+2),16)):null; };
+// Zone teintée qui se fond dans le blanc en bas (haut de la fiche livre)
+const tintFade=c=>`linear-gradient(to bottom,${c} 0,${c} calc(100% - 56px),#fff 100%)`;
 function tintCards(){
-  document.querySelectorAll(".rc-top[data-tint]").forEach(el=>{
-    const id=el.dataset.tint, b=BY[id]; if(!b||el.dataset.done) return; el.dataset.done=1;
-    const apply=c=>{ if(!c) return; saveTint(id,c); el.style.background=tintBg(c); };
+  document.querySelectorAll(".rc-top[data-tint],[data-tintbg]").forEach(el=>{
+    const id=el.dataset.tint||el.dataset.tintbg, b=BY[id]; if(!b||el.dataset.done) return; el.dataset.done=1;
+    const apply=c=>{ if(!c) return; saveTint(id,c); const bg=tintBg(c); el.style.background=el.classList.contains("tint-fade")?tintFade(bg):bg; };
     if(TINT[id]) return apply(TINT[id]);
     // Couverture générée : la couleur de son univers
     if(!REAL_COVERS.has(id)&&!(b.cover&&!RM_BAD.has(b.cover))) return apply(hexRgb(CL_COLOR[b.univ[0]]||"#3A2E1E"));
@@ -2788,8 +2790,9 @@ const VIEWS={
     else actions=`<button class="b b-ghost" style="flex:1" data-a="eval" data-id="${b.id}" data-m="edit">${e.feeling?"Modifier mon avis":"Donner mon avis"}</button><button class="b b-ghost" data-a="similar" data-id="${b.id}">Similaires</button>`;
     const posL=Object.fromEntries(POS.map(x=>[x[0],x[1]])), negL=Object.fromEntries(NEG.map(x=>[x[0],x[1]]));
     const review=e&&e.feeling?`<section style="display:flex;flex-direction:column;gap:8px"><h2 class="t-head">Votre avis</h2><p class="t-body">${FEEL[e.feeling].label}${e.stars?` · ${"★".repeat(e.stars)}<span class="sr">${e.stars} étoiles sur 5</span>`:""}${e.status==="abandon"&&e.page?` · abandonné p. ${e.page}`:""}</p>${(e.pos||[]).length||(e.neg||[]).length?`<div class="tags">${(e.pos||[]).map(k=>`<span class="tag" style="cursor:default">${posL[k]||k}</span>`).join("")}${(e.neg||[]).map(k=>`<span class="tag off" style="cursor:default;text-decoration:none">${negL[k]||k}</span>`).join("")}</div>`:""}${e.comment?`<p class="t-sub muted">« ${esc(e.comment)} »</p>`:""}</section>`:"";
-    return `${navBar("")}
-    <div class="scroll" data-scroll="f-${b.id}"><div style="display:flex;flex-direction:column;align-items:center;padding:8px 20px 0;text-align:center">${cover(b,150,21)}
+    const tc=TINT[b.id]?tintBg(TINT[b.id]):"";
+    return `${navBar("").replace('<div style="',`<div class="tint-bg" data-tintbg="${b.id}" style="${tc?`background:${tc};`:""}`)}
+    <div class="scroll" data-scroll="f-${b.id}"><div class="tint-bg tint-fade" data-tintbg="${b.id}" style="display:flex;flex-direction:column;align-items:center;padding:8px 20px 32px;text-align:center${tc?`;background:${tintFade(tc)}`:""}">${cover(b,150,21)}
       <h1 class="t-book" style="margin-top:20px;font-size:28px;line-height:32px">${esc(b.title)}</h1><span class="t-body" style="margin-top:4px">${esc(b.author)}</span>
       <span class="t-foot muted" style="margin-top:4px">${esc(b.genre)} · ${b.future?"À paraître":yearTxt(b.year)} · ${b.pages} pages</span>
       ${e?(e.status==="envie"?`<button class="tag" data-a="haveIt" data-id="${b.id}" aria-label="Envie : ranger ce livre dans ma bibliothèque" style="margin-top:12px;height:28px;font-size:13px;display:inline-flex;align-items:center;gap:4px">Envie${ico("chev","ico tag-chev")}</button>`:`<span class="tag" style="margin-top:12px;cursor:default;height:28px;font-size:13px">${esc(statusLine(b.id))}</span>`):""}</div>
