@@ -913,7 +913,7 @@ html,body{font-family:var(--ui)}
 #phone .rc-body{padding:16px 16px 20px;display:flex;flex-direction:column;gap:6px;flex:none}   /* le texte garde sa taille : l'espace en trop va à la couverture */
 #phone .rc-head{display:grid;grid-template-columns:1fr 44px;gap:8px;align-items:start}
 #phone .rc-head .rec-mark{margin:-2px -10px 0 0}
-#phone .rc-title{margin:4px 0 0;font:600 20px/24px var(--ui);letter-spacing:-.01em}
+#phone .rc-title{margin:4px 0 0;font:600 20px/24px var(--ui);letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #phone .rc-why{margin:4px 0 0;display:flex;gap:8px;align-items:flex-start;font:400 14px/20px var(--ui);color:var(--ink)}
 #phone .rc-why svg{width:14px;height:14px;flex:none;margin-top:3px;color:var(--accent,#4B3FD1)}
 #phone .rc-act{display:grid;grid-template-columns:1fr;gap:8px;margin-top:auto;padding-top:10px}
@@ -1663,10 +1663,26 @@ S.ext=S.ext||{};                       // fiches des livres venus du catalogue (
 const REMOTE={};                       // résultats de recherche déjà reçus : requête → liste d'identifiants
 const RM_BAD=new Set();                // couvertures distantes floues ou absentes (on garde la couverture générée)
 // Transforme une fiche du catalogue en livre utilisable par l'app
-// Titre propre : sans « (Nouv. présentation) », « ; traduit de… », « / Auteur », ni caractères abîmés
-function cleanTitle(t){
-  t=(t||"").replace(/([A-Za-z])Â[^\sa-z]?(?=[a-z])/g,"$1œ").replace(/Å“/g,"œ").replace(/Ã©/g,"é").replace(/Ã¨/g,"è").replace(/Ã /g,"à");
-  t=t.replace(/\s*\[[^\]]*\].*$/,"").replace(/\s*\((nouv|nouvelle|[ée]d\.|r[ée][ée]d|\d+e [ée]d|[ée]dition)[^)]*\).*$/i,"").replace(/\s+;\s.*$/,"").replace(/\s+\/\s.*$/,"").replace(/\s*:\s*roman$/i,"").trim();
+// Titre propre : le titre principal seulement, comme en librairie
+function cleanTitle(t,author){
+  t=(t||"").replace(/([A-Za-z])Â[^\sa-z]?(?=[a-z])/g,"$1œ").replace(/Å“/g,"œ").replace(/Ã©/g,"é").replace(/Ã¨/g,"è").replace(/Ã /g,"à").replace(/\s+/g," ").trim();
+  // Mentions d'édition, de traduction, de dessin : « [dessin] », « (Éd. collector) », « ; traduit de… », « / Auteur »
+  t=t.replace(/\s*\[[^\]]*\].*$/,"").replace(/\s*\((nouv|nouvelle|[ée]d\.|r[ée][ée]d|\d+e [ée]d|[ée]dition|reproduction|tome|vol)[^)]*\).*$/i,"").replace(/\s+;\s.*$/,"").replace(/\s+\/\s.*$/,"");
+  // Nom de l'auteur collé au titre : « … Guillaume Musso », « Jack London - … », « …, Antoine Dondaine »
+  const a=(author||"").split(/ et |, /)[0].trim();
+  if(a.length>3){ const ea=a.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+    t=t.replace(new RegExp(`[\\s,–-]+(par\\s+)?${ea}\\s*$`,"i"),"").replace(new RegExp(`^${ea}\\s*[:–-]\\s+`,"i"),""); }
+  // Sous-titre (après « : » ou « - ») : on garde seulement le titre principal
+  const m=t.match(/^(.+?)\s+(?::|–|—|-)\s+(.+)$/)||t.match(/^(.{4,}?)\s*:\s*(.+)$/);
+  if(m&&m[1].replace(/[^\p{L}\p{N}]/gu,"").length>=4) t=m[1];
+  // Mentions entre parenthèses en fin de titre : « (French Edition) », « (… #1) », collections
+  t=t.replace(/\s*\((french edition|[^)]*#\d+|[^)]*domaine [ée]tranger[^)]*)\)/gi,"");
+  if(t.length>35) t=t.replace(/\s*\([^)]*\)\s*$/,"");
+  t=t.replace(/\s+=\s+.*$/,"").replace(/^(.{6,}?[a-zà-ÿ])\/(?=[A-Z]).*$/,"$1");   // éditions bilingues « A = B », « A/B »
+  // Double titre ancien : « Les liaisons dangereuses ou Lettres recueillies… », « …, suivi de… »
+  if(t.length>45){ const c=t.match(/^(.{6,}?)(?:[,;]?\s+ou,?\s+|\s+suivi(?:e|s)? de\s+|\s+précédée? de\s+|\s+avec\s+|\s*[;,]\s+)/i); if(c) t=c[1]; }
+  t=t.replace(/[\s.,;:–-]+$/,"").trim();
+  if(t===t.toUpperCase()&&/[A-ZÀ-Ý]{4}/.test(t)) t=t.charAt(0)+t.slice(1).toLowerCase();   // TITRE TOUT EN MAJUSCULES
   return t||"Sans titre";
 }
 function addExt(r){
@@ -1676,7 +1692,7 @@ function addExt(r){
   const tagged=(r.level||0)>=1||!!r.tagged_at||(r.univ&&r.univ.length>0);
   const f={}; Object.entries(r.f||{}).forEach(([k,v])=>f[k]=v>1?v/10:v);   // notes 0-10 → 0-1
   const b=known||{};
-  Object.assign(b,{id:r.id,title:cleanTitle(r.title),author:r.author||"Auteur inconnu",univ:(r.univ&&r.univ.length?r.univ:[]),sub:r.sub||"",themes:r.themes||[],
+  Object.assign(b,{id:r.id,title:cleanTitle(r.title,r.author),author:r.author||"Auteur inconnu",univ:(r.univ&&r.univ.length?r.univ:[]),sub:r.sub||"",themes:r.themes||[],
     year:r.year||null,pages:r.pages||null,f,sum:r.summary||r.sum||"",cover:r.cover_url||r.cover||null,ext:true,tagged,pop:r.popularity??b.pop??null});
   b.genre=b.sub||b.univ[0]||"Livre";
   b.ed=b.ed||{gf:{price:0,avail:true},poche:{price:0,avail:true},ebook:{price:0,avail:true},audio:{price:0,avail:false}};
