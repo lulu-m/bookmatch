@@ -1716,7 +1716,7 @@ const SUMC=(()=>{ try{ return JSON.parse(localStorage.getItem("bm-sum2")||"{}");
 const LONG=300;   // en dessous, un résumé est jugé trop court pour la fiche
 function putSum(b,txt,src,url){ b.long=txt; b.sumSrc=src; b.sumUrl=url||"";
   if(!b.sum) b.sum=(txt.match(/^.{40,220}?[.!?](\s|$)/)||[txt.slice(0,200)])[0].trim();
-  SUMC[b.id]={s:txt,src,url:url||""};
+  SUMC[b.id]={s:txt,src,url:url||""}; if(txt.length>=150) SUMOK.add(b.id);
   try{ const k=Object.keys(SUMC); if(k.length>400) delete SUMC[k[0]]; localStorage.setItem("bm-sum2",JSON.stringify(SUMC)); }catch(e){}
   if(S.ext[b.id]) S.ext[b.id].summary=b.sum; }
 const clean=t=>(t||"").replace(/<br\s*\/?>/gi,"\n").replace(/<\/p>/gi,"\n").replace(/<[^>]+>/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/[ \t]+/g," ").replace(/\n\s*\n+/g,"\n\n").trim();
@@ -1786,9 +1786,27 @@ async function loadPool(){ try{
   const filt=u.length?`&univ=ov.${encodeURIComponent("{"+u.map(x=>'"'+x+'"').join(",")+"}")}`:"";
   const sel="id,title,author,year,pages,univ,sub,themes,f,cover_url,level,popularity";
   const get=async(q,n)=>{ const r=await fetch(`${API}/rest/v1/books?select=${sel}&source=neq.curated&level=gte.1${q}&order=popularity.desc&limit=${n}`,{headers:{apikey:ANON}}); const rows=await r.json(); if(Array.isArray(rows)) rows.forEach(addExt); };
-  await Promise.all([get(filt,u.length?2500:1500), get("",800)]);   // vos univers + les plus lus de tous les univers (pour la découverte)
+  await Promise.all([get(filt,u.length?2500:1500), get("",800), loadSumOk()]);   // vos univers + les plus lus de tous les univers (pour la découverte)
   render();
 }catch(e){} }
+// Livres qui ont un vrai résumé : seuls ceux-là sont recommandés (la liste grandit à mesure que les résumés arrivent)
+const SUMOK=new Set((()=>{ try{ return JSON.parse(localStorage.getItem("bm-sumok")||"[]"); }catch(e){ return []; } })());
+async function loadSumOk(){
+  try{
+    const ids=[]; for(let off=0;off<30000;off+=1000){
+      const r=await fetch(`${API}/rest/v1/books_with_summary?select=id&offset=${off}&limit=1000`,{headers:{apikey:ANON}}).then(r=>r.json());
+      if(!Array.isArray(r)) break; r.forEach(x=>ids.push(x.id)); if(r.length<1000) break; }
+    if(ids.length){ ids.forEach(id=>SUMOK.add(id)); try{ localStorage.setItem("bm-sumok",JSON.stringify([...SUMOK])); }catch(e){} }
+    // Les livres avec résumé du catalogue doivent être dans l'app pour être recommandés
+    const miss=ids.filter(id=>!BY[id]);
+    for(let i=0;i<miss.length;i+=150){
+      const q=miss.slice(i,i+150).map(id=>`"${id}"`).join(",");
+      const rows=await fetch(`${API}/rest/v1/books?select=id,title,author,year,pages,univ,sub,themes,f,cover_url,level,popularity&level=gte.1&id=in.(${encodeURIComponent(q)})`,{headers:{apikey:ANON}}).then(r=>r.json());
+      if(Array.isArray(rows)) rows.forEach(addExt);
+    }
+  }catch(e){}
+}
+const hasSum=b=>SUMOK.has(b.id)||!!b.long||(SUMC[b.id]&&SUMC[b.id].s.length>=150);
 loadPool();
 /* =========================================================
    NOUVEAUTÉS DE VOS AUTEURS : vrais livres parus depuis 18 mois (BnF), chez les auteurs du lecteur
@@ -1965,7 +1983,7 @@ const markBtn=b=>{ const on=inWish(b.id); return `<button class="rec-mark${on?" 
 // Guides pratiques, manuels, livres de droit ou de cours : trouvables par la recherche, jamais recommandés
 const PRACTICAL=/pour les nuls|\bguide (pratique|de |d'|du |des |illustr)|\bmanuel (de |d'|des |du |élémentaire|visuel)|\bdroit (constitutionnel|p[ée]nal|des |du |civil|international|administratif|fiscal)|^droit |tests psychotechniques|exercices de|\batlas\b|dictionnaire|^catalogue|grossesse|allaitement|r[ée]gime (minceur|alimentaire)|recettes|ressources humaines|\bpnl\b|marketing|code de la route|annales|\bcahier/i;
 function candidates(p,opts={}){
-  return BOOKS.filter(b=>!b.future&&!(b.ext&&!b.tagged)&&(!S.lib[b.id]||(KEPT[b.id]&&inWish(b.id)))&&!S.hidden[b.id]&&!(b.ext&&PRACTICAL.test(b.title))&&(opts.allowRejected||!rejected(b)))
+  return BOOKS.filter(b=>!b.future&&!(b.ext&&!b.tagged)&&(!S.lib[b.id]||(KEPT[b.id]&&inWish(b.id)))&&!S.hidden[b.id]&&!(b.ext&&PRACTICAL.test(b.title))&&(!SUMOK.size||hasSum(b))&&(opts.allowRejected||!rejected(b)))
     // à score presque égal, on mélange livres analysés à la main et livres du catalogue (ordre stable sur la journée)
     .map(b=>({b,r:score(b,p),k:hash(b.id+new Date().toDateString())})).sort((x,y)=>(Math.round(y.r.t*40)-Math.round(x.r.t*40))||(x.k-y.k));
 }
@@ -2431,7 +2449,7 @@ function railFor(p,exclude,src,lu){
   const likedU=Object.keys(S.prefs.univ).filter(u=>S.prefs.univ[u]===1);
   // Score : proche du livre, mais aussi des univers choisis à l'accueil et des raisons données
   let _sa=0; const _seen=new Set();
-  const pool=BOOKS.filter(b=>!b.future&&!(b.ext&&!b.tagged)&&!S.lib[b.id]&&!S.hidden[b.id]&&!exclude.includes(b.id)&&!rejected(b)&&!(BC.avoid&&(BC.avoid.has(b.id)||BC.avoid.has(workKey(b))))&&!(b.ext&&PRACTICAL.test(b.title)))
+  const pool=BOOKS.filter(b=>!b.future&&!(b.ext&&!b.tagged)&&!S.lib[b.id]&&!S.hidden[b.id]&&!exclude.includes(b.id)&&!rejected(b)&&!(BC.avoid&&(BC.avoid.has(b.id)||BC.avoid.has(workKey(b))))&&!(b.ext&&PRACTICAL.test(b.title))&&(!SUMOK.size||hasSum(b)))
     .filter(b=>!/photograph|atlas|journal de route|correspondance|lettres? (à|inédites)|œuvres complètes|intégrale|coloriage|cahier|: a |\bthe\b|\bjourney\b/i.test(b.title))   // pas des livres de lecture
     .map(b=>{ const si=sim(b,s), sameA=b.author===s.author;
       const inU=b.univ.some(u=>likedU.includes(u))||(b.univ.some(u=>s.univ.includes(u))&&!likedU.length);
