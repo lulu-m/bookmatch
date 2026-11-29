@@ -2543,7 +2543,7 @@ function vDiscover(){
     ${T.mood?`<div style="margin-top:12px;display:flex;align-items:center;gap:8px"><span class="tag on" style="cursor:default">${MOODS[T.mood].label}</span><button class="b b-text" data-a="setMood" data-m="${T.mood}">Retirer</button></div>`:""}
     </div>
     ${hero?`<section class="rc" aria-labelledby="recT">
-      <div class="pad rec-head"><div>${AIMARK(T.mood?"Pour votre "+envieDe(MOODS[T.mood].label):"Selon votre profil")}<h2 class="t-title2" id="recT">Recommandé pour vous</h2><span class="t-foot muted">${cards.length} livres · glissez pour en voir plus</span></div><button class="b b-text" data-a="goPour">Voir tout</button></div>
+      <div class="pad rec-head"><div>${AIMARK(T.mood?"Pour votre "+envieDe(MOODS[T.mood].label):"Selon votre profil")}<h2 class="t-title2" id="recT">Recommandé pour vous</h2></div><button class="b b-text" data-a="goPour">Voir tout</button></div>
       <div class="rc-track" data-rc>${cards.map((x,i)=>rcCard(x,p,i)).join("")}
         <button class="rc-card rc-end" data-a="goPour"><span class="t-head">Voir toutes vos recommandations</span><span class="t-sub muted">20 livres, avec filtres</span><span class="rc-arrow">${ico("chev")}</span></button></div>
       <div class="rc-dots" aria-hidden="true">${cards.map((_,i)=>`<i class="${i===0?"on":""}"></i>`).join("")}</div>
