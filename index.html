@@ -2122,7 +2122,8 @@ function render(){
   if(S.mode==="entry"){ S.mode="onb"; } if(false) h=vEntry();
   else if(S.mode==="onb") h=vOnb();
   else {
-    h=`<div class="layer">${vTab()}</div><div class="fadebar"></div>${dock()}`;
+    let tv; try{ tv=vTab(); }catch(err){ console.error(err); tv=`<div class="scroll" data-scroll="err"><div class="pad top"><div class="empty"><p class="t-head">Cette page n'a pas pu s'afficher</p><p class="t-sub muted">${esc(String(err&&err.message||err))}</p><button class="b b-ghost" data-a="tab" data-t="biblio">Aller à la Bibliothèque</button></div></div></div>`; }
+    h=`<div class="layer">${tv}</div><div class="fadebar"></div>${dock()}`;
     T.stack.forEach((s,i)=>{ const top=i===T.stack.length-1; h+=`<div class="layer pushed ${top&&T.anim==="push"?"push-enter":""}">${VIEWS[s.v](s)}</div>`; });
   }
   if(T.sheet) h+=`<div class="scrim ${T.anim==="sheet"?"fade-enter":""}" data-a="closeSheet"></div>`+SHEETS[T.sheet.v](T.sheet);
@@ -2589,7 +2590,7 @@ function vWish(){
       return `<div style="display:grid;grid-template-columns:72px minmax(0,1fr);gap:16px;padding:16px 0;border-bottom:.5px solid var(--hairline)"><button class="bk" data-a="open" data-id="${x.id}" aria-label="Voir ${esc(x.b.title)}">${cover(x.b,72,11)}</button>
       <div style="display:flex;flex-direction:column;gap:4px"><p class="t-book-m">${esc(x.b.title)}</p><p class="t-sub muted">${esc(x.b.author)}</p><p class="t-foot">Format : ${FMTL[x.e.format||"any"]}</p>${st?`<span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${st}</span>`:""}
       ${wt?"":`<button class="b b-text strong" data-a="editions" data-id="${x.id}" style="align-self:flex-start;height:36px">Où l'acheter</button>`}</div></div>`}).join("")
-    :`<div class="empty"><p class="t-head">${T.envSeg==="procurer"?"Rien en vue pour l'instant":"Aucune sortie attendue"}</p><p class="t-sub muted">${T.envSeg==="procurer"?"Ajoutez des envies depuis Découvrir ou une fiche livre.":"Choisissez un format pas encore sorti et activez l'alerte."}</p><button class="b b-ghost" data-a="tab" data-t="decouvrir" style="margin-top:8px">Découvrir</button></div>`}
+    :`<div class="empty"><p class="t-head">${T.envSeg==="procurer"?"Rien en vue pour l'instant":"Aucune sortie attendue"}</p><p class="t-sub muted">${T.envSeg==="procurer"?"Ajoutez des envies depuis Découvrir ou une fiche livre.":"Choisissez un format pas encore sorti et activez l'alerte."}</p><button class="b b-ghost" data-a="goDisc" data-to="${T.envSeg==="attendre"?"nwT":""}" style="margin-top:8px">${T.envSeg==="attendre"?"Voir les nouveautés":"Découvrir"}</button></div>`}
     <button class="row" data-a="tab" data-t="biblio" style="margin-top:16px;padding:0;border:0;color:var(--stone-text)"><span class="t-foot">Les livres que vous possédez déjà sont dans Bibliothèque › À lire.</span></button>
   </div><div class="tabspace"></div></div>`;
 }
@@ -3293,6 +3294,10 @@ const A={
   finishOnb(d){ S.mode="app"; S.onb.step="done"; T.tab="decouvrir"; T.stack=[]; T.sheet=null;
     try{ update(); }catch(err){ console.error(err); save(); location.reload(); return; }   // si l'affichage plante, on recharge directement dans l'app
     loadPool(); if(d.id) push("fiche",{id:d.id}); },
+  // Aller sur Découvrir depuis un autre écran, éventuellement jusqu'à une section précise
+  goDisc(d){ T.tab="decouvrir"; T.stack=[]; T.sheet=null; render();
+    const sc=phone.querySelector(".scroll"); if(sc) sc.scrollTop=0;
+    if(d.to){ const t=phone.querySelector("#"+d.to); if(t) setTimeout(()=>t.scrollIntoView({behavior:"smooth",block:"start"}),60); } },
   tab(d){ if(d.t==="decouvrir"&&_onDisc) newVisit(); T.tab=d.t; T.stack=[]; T.sheet=null; render(); const sc=phone.querySelector(".scroll"); if(sc) sc.scrollTop=0; },
   open(d){ T.sheet=null; S.viewed[d.id]=(S.viewed[d.id]||0)+1; save(); push("fiche",{id:d.id}); },
   pop(){ pop(); }, closeSheet(){ closeSheet(); },
