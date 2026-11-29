@@ -988,6 +988,9 @@ html,body{font-family:var(--ui)}
 
 /* Lien « Voir toutes les nouveautés » : souligné pour être repéré comme une action */
 #phone .nw-more{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+
+/* Badge « Envie » de la fiche : touchable, petite flèche vers le bas */
+#phone .tag-chev{width:14px;height:14px;transform:rotate(90deg)}
 </style>
 <link rel="preload" as="image" href="sprites/s0.jpg"><link rel="preload" as="image" href="sprites/s1.jpg">
 </head>
@@ -2593,7 +2596,7 @@ function vWish(){
       const st=wt?`<span class="t-foot" style="color:var(--accent-ink)">${ed.date?`${FMTL[f]} le ${fdate(ed.date)}`:"Date à venir"}</span>${x.e.alert?`<span class="t-foot muted">Alerte activée</span>`:""}`:"";
       return `<div style="display:grid;grid-template-columns:72px minmax(0,1fr);gap:16px;padding:16px 0;border-bottom:.5px solid var(--hairline)"><button class="bk" data-a="open" data-id="${x.id}" aria-label="Voir ${esc(x.b.title)}">${cover(x.b,72,11)}</button>
       <div style="display:flex;flex-direction:column;gap:4px"><p class="t-book-m">${esc(x.b.title)}</p><p class="t-sub muted">${esc(x.b.author)}</p><p class="t-foot">Format : ${FMTL[x.e.format||"any"]}</p>${st?`<span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${st}</span>`:""}
-      ${wt?"":`<button class="b b-text strong" data-a="editions" data-id="${x.id}" style="align-self:flex-start;height:36px">Où l'acheter</button>`}</div></div>`}).join("")
+      <span style="display:flex;gap:16px;align-items:center">${wt?"":`<button class="b b-text strong" data-a="editions" data-id="${x.id}" style="height:36px">Où l'acheter</button>`}<button class="b b-text" data-a="haveIt" data-id="${x.id}" style="height:36px">Je l'ai</button></span></div></div>`}).join("")
     :`<div class="empty"><p class="t-head">${T.envSeg==="procurer"?"Rien en vue pour l'instant":"Aucune sortie attendue"}</p><p class="t-sub muted">${T.envSeg==="procurer"?"Ajoutez des envies depuis Découvrir ou une fiche livre.":"Choisissez un format pas encore sorti et activez l'alerte."}</p><button class="b b-ghost" data-a="goDisc" data-to="${T.envSeg==="attendre"?"nwT":""}" style="margin-top:8px">${T.envSeg==="attendre"?"Voir les nouveautés":"Découvrir"}</button></div>`}
     <button class="row" data-a="tab" data-t="biblio" style="margin-top:16px;padding:0;border:0;color:var(--stone-text)"><span class="t-foot">Les livres que vous possédez déjà sont dans Bibliothèque › À lire.</span></button>
   </div><div class="tabspace"></div></div>`;
@@ -2773,7 +2776,7 @@ const VIEWS={
     if(!b._sq&&!(b.long||(b.sum&&b.sum.length>=LONG))) loadSummary(b);
     let actions="";
     if(!e) actions=b.future?`<button class="b b-primary" style="flex:1" data-a="follow" data-id="${b.id}">${S.follow.includes(b.id)?"Sortie suivie":"Suivre la sortie"}</button>`:`<button class="b b-primary" style="flex:1" data-a="wish" data-id="${b.id}">Ajouter aux envies</button><button class="b b-ghost" data-a="ficheMore" data-id="${b.id}">Autres</button>`;
-    else if(e.status==="envie") actions=`<button class="b b-primary" style="flex:1" data-a="editions" data-id="${b.id}">Où l'acheter</button><button class="b b-ghost" data-a="removeWish" data-id="${b.id}">Retirer</button>`;
+    else if(e.status==="envie") actions=`<button class="b b-primary" style="flex:1" data-a="editions" data-id="${b.id}">Où l'acheter</button><button class="b b-ghost" data-a="haveIt" data-id="${b.id}">Je l'ai</button>`;
     else if(e.status==="alire") actions=`<button class="b b-primary b-block" data-a="start" data-id="${b.id}">Je commence</button>`;
     else if(e.status==="encours") actions=`<button class="b b-primary" style="flex:1" data-a="eval" data-id="${b.id}" data-m="fin">J'ai terminé</button><button class="b b-ghost" data-a="eval" data-id="${b.id}" data-m="abandon">J'abandonne</button>`;
     else actions=`<button class="b b-ghost" style="flex:1" data-a="eval" data-id="${b.id}" data-m="edit">${e.feeling?"Modifier mon avis":"Donner mon avis"}</button><button class="b b-ghost" data-a="similar" data-id="${b.id}">Similaires</button>`;
@@ -2783,7 +2786,7 @@ const VIEWS={
     <div class="scroll" data-scroll="f-${b.id}"><div style="display:flex;flex-direction:column;align-items:center;padding:8px 20px 0;text-align:center">${cover(b,150,21)}
       <h1 class="t-book" style="margin-top:20px;font-size:28px;line-height:32px">${esc(b.title)}</h1><span class="t-body" style="margin-top:4px">${esc(b.author)}</span>
       <span class="t-foot muted" style="margin-top:4px">${esc(b.genre)} · ${b.future?"À paraître":yearTxt(b.year)} · ${b.pages} pages</span>
-      ${e?`<span class="tag" style="margin-top:12px;cursor:default;height:28px;font-size:13px">${esc(statusLine(b.id))}</span>`:""}</div>
+      ${e?(e.status==="envie"?`<button class="tag" data-a="haveIt" data-id="${b.id}" aria-label="Envie : ranger ce livre dans ma bibliothèque" style="margin-top:12px;height:28px;font-size:13px;display:inline-flex;align-items:center;gap:4px">Envie${ico("chev","ico tag-chev")}</button>`:`<span class="tag" style="margin-top:12px;cursor:default;height:28px;font-size:13px">${esc(statusLine(b.id))}</span>`):""}</div>
       <div class="pad" style="padding-top:24px;display:flex;flex-direction:column;gap:24px">
         ${!e||e.status==="envie"?`<section class="ai">${AIMARK("Pourquoi ce livre")}<p class="ai-lead">${compatLabel(r.t)}</p><p class="t-body">${esc(whyShown(b,p,w))}</p>${w.src.length?`<div class="row-src">${w.src.map(id=>cover(BY[id],22,4)).join("")}<span class="t-foot muted">D'après ${w.src.length} livre${w.src.length>1?"s":""} de votre bibliothèque</span></div>`:""}</section>`:review}
         <section style="display:flex;flex-direction:column;gap:8px"><h2 class="t-head">Résumé</h2>${(()=>{ const t=b.long||b.sum||"", open=T.sumOpen===b.id, cut=t.length>700&&!open;
@@ -2880,13 +2883,14 @@ const SHEETS={
       <div class="sheet-body" id="addResults">${addResults(q)}</div></section>`;
   },
   confirm(s){
-    const b=BY[s.id], st=T.draftStatus||"lu";
-    const ch=[["lu","Lu","Puis donner mon avis"],["encours","En cours",""],["alire","À lire","Je l'ai déjà"],["envie","Envie","Je ne l'ai pas"]];
-    return `<section class="sheet full ${anim()}" role="dialog" aria-modal="true" aria-label="Confirmer le livre">${shead("C'est bien celui-ci ?",`<button class="b b-text" data-a="${s.from==="scan"?"closeSheet":"backToAdd"}">Retour</button>`)}
+    const b=BY[s.id], st=T.draftStatus||"lu", fromWish=s.from==="wish";
+    const ch=[["lu","Lu","Puis donner mon avis"],["encours","En cours",""],["alire","À lire","Je l'ai déjà"],["envie","Envie","Je ne l'ai pas"]].filter(c=>!fromWish||c[0]!=="envie");
+    return `<section class="sheet full ${anim()}" role="dialog" aria-modal="true" aria-label="${fromWish?"Ranger dans ma bibliothèque":"Confirmer le livre"}">${shead(fromWish?"Ranger ce livre":"C'est bien celui-ci ?",`<button class="b b-text" data-a="${s.from==="scan"||fromWish?"closeSheet":"backToAdd"}">${fromWish?"Annuler":"Retour"}</button>`)}
       <div class="sheet-body" style="display:flex;flex-direction:column;gap:20px;flex:1">
         <div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px">${cover(b,120,18)}<p class="t-book" style="margin-top:12px">${esc(b.title)}</p><p class="t-sub muted">${esc(b.author)} · ${b.pages} p.</p></div>
         <div><h2 class="label" style="margin-bottom:12px">Où le ranger ?</h2><div role="radiogroup" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">${ch.map(([k,l,sub])=>`<button class="choice" role="radio" aria-checked="${st===k}" data-a="draftStatus" data-s="${k}">${l}${sub?`<small>${sub}</small>`:""}</button>`).join("")}</div></div>
         <button class="b b-primary b-block" style="margin-top:auto" data-a="confirmAdd" data-id="${b.id}">${st==="lu"?"Ajouter et donner mon avis":"Ajouter"}</button>
+        ${fromWish?`<button class="b b-text b-block" data-a="removeWishSheet" data-id="${b.id}" style="margin-top:-8px">Retirer de mes envies</button>`:""}
       </div></section>`;
   },
   eval(s){
@@ -3344,9 +3348,13 @@ const A={
   addPick(d){ if(S.lib[d.id]){ closeSheet(); push("fiche",{id:d.id}); return; } T.draftStatus="lu"; sheet("confirm",{id:d.id,from:"add"}); },
   backToAdd(){ T.sheet={v:"add"}; render(); },
   draftStatus(d){ T.draftStatus=d.s; render(); },
+  // Un livre des envies entre dans la bibliothèque (Lu, En cours ou À lire)
+  haveIt(d){ T.draftStatus="alire"; sheet("confirm",{id:d.id,from:"wish"}); },
+  removeWishSheet(d){ const prev=S.lib[d.id], inFiche=T.stack.length&&T.stack[T.stack.length-1].v==="fiche";
+    delete S.lib[d.id]; T.sheet=null; if(inFiche) T.stack.pop(); update(); toast("Retiré de vos envies",()=>{S.lib[d.id]=prev}); },
   confirmAdd(d){ const st=T.draftStatus||"lu", prev=S.lib[d.id];
     if(st==="envie"){ T.wf=null; T.walert=null; sheet("wish",{id:d.id}); return; }
-    S.lib[d.id]={status:st,date:today()}; save();
+    S.lib[d.id]={status:st,date:today()}; if(prev&&prev.status==="envie") S.follow=S.follow.filter(x=>x!==d.id); save();
     if(st==="lu"){ T.draft={feeling:null,pos:[],neg:[],comment:"",stars:0}; sheet("eval",{id:d.id,m:"fin"}); }
     else { closeSheet(); toast(`Ajouté à « ${STATUS[st]} »`,()=>{ if(prev)S.lib[d.id]=prev; else delete S.lib[d.id]; }); T.tab="biblio"; T.libSeg=st; T.stack=[]; update(); } },
   scan(){ T.sheet=null; T.scan="aim"; push("scan"); },
