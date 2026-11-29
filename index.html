@@ -994,6 +994,10 @@ html,body{font-family:var(--ui)}
 
 /* Fiche livre : fond teinté derrière l'en-tête, qui se prolonge sous le premier bloc */
 #phone .tint-under{position:absolute;left:0;right:0;top:0;z-index:0;pointer-events:none;background:var(--tc,transparent)}
+
+/* Fiche livre : barre du haut transparente au-dessus du fond teinté, floutée quand on fait défiler */
+#phone .fiche-nav{position:absolute;top:0;left:0;right:0;z-index:5;background:transparent;transition:background .2s,box-shadow .2s;-webkit-backdrop-filter:none;backdrop-filter:none}
+#phone .fiche-nav.scrolled{background:rgba(255,255,255,.86);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);box-shadow:0 .5px 0 rgba(0,0,0,.12)}
 </style>
 <link rel="preload" as="image" href="sprites/s0.jpg"><link rel="preload" as="image" href="sprites/s1.jpg">
 </head>
@@ -2529,6 +2533,10 @@ function tintCards(){
     im.src=src;
   });
 }
+
+// Barre du haut de la fiche : floutée dès qu'on fait défiler
+document.addEventListener("scroll",e=>{ const sc=e.target; if(!sc.classList||!sc.classList.contains("fiche-scroll")) return;
+  const nav=sc.parentElement&&sc.parentElement.querySelector(".fiche-nav"); if(nav) nav.classList.toggle("scrolled",sc.scrollTop>8); },true);
 const _rTint=window.render; window.render=function(){ const r=_rTint.apply(this,arguments); try{ tintCards(); document.querySelectorAll(".tint-under").forEach(sizeTint); }catch(e){} return r; };
 
 // Résumés chargés à l'avance pour les livres affichés à l'écran : la fiche s'ouvre avec son résumé
@@ -2837,8 +2845,8 @@ const VIEWS={
     const posL=Object.fromEntries(POS.map(x=>[x[0],x[1]])), negL=Object.fromEntries(NEG.map(x=>[x[0],x[1]]));
     const review=e&&e.feeling?`<section style="display:flex;flex-direction:column;gap:8px"><h2 class="t-head">Votre avis</h2><p class="t-body">${FEEL[e.feeling].label}${e.stars?` · ${"★".repeat(e.stars)}<span class="sr">${e.stars} étoiles sur 5</span>`:""}${e.status==="abandon"&&e.page?` · abandonné p. ${e.page}`:""}</p>${(e.pos||[]).length||(e.neg||[]).length?`<div class="tags">${(e.pos||[]).map(k=>`<span class="tag" style="cursor:default">${posL[k]||k}</span>`).join("")}${(e.neg||[]).map(k=>`<span class="tag off" style="cursor:default;text-decoration:none">${negL[k]||k}</span>`).join("")}</div>`:""}${e.comment?`<p class="t-sub muted">« ${esc(e.comment)} »</p>`:""}</section>`:"";
     const tc=TINT[b.id]?tintBg(TINT[b.id]):"";
-    return `${navBar("").replace('<div style="',`<div class="tint-bg" data-tintbg="${b.id}" style="${tc?`background:${tc};`:""}`)}
-    <div class="scroll" data-scroll="f-${b.id}" style="position:relative"><div class="tint-under" data-tintbg="${b.id}" aria-hidden="true"${tc?` style="--tc:${tc}"`:""}></div><div class="fiche-hero" style="position:relative;display:flex;flex-direction:column;align-items:center;padding:8px 20px 32px;text-align:center">${cover(b,150,21)}
+    return `${navBar("").replace('<div style="','<div class="fiche-nav" style="')}
+    <div class="scroll fiche-scroll" data-scroll="f-${b.id}" style="position:relative"><div class="tint-under" data-tintbg="${b.id}" aria-hidden="true"${tc?` style="--tc:${tc}"`:""}></div><div class="fiche-hero" style="position:relative;display:flex;flex-direction:column;align-items:center;padding:102px 20px 32px;text-align:center">${cover(b,150,21)}
       <h1 class="t-book" style="margin-top:20px;font-size:28px;line-height:32px">${esc(b.title)}</h1><span class="t-body" style="margin-top:4px">${esc(b.author)}</span>
       <span class="t-foot muted" style="margin-top:4px">${[b.genre,b.future?"À paraître":yearTxt(b.year),b.pages?b.pages+" pages":""].filter(Boolean).map(esc).join(" · ")}</span>
       ${e?(e.status==="envie"?`<button class="tag" data-a="haveIt" data-id="${b.id}" aria-label="Envie : ranger ce livre dans ma bibliothèque" style="margin-top:12px;height:28px;font-size:13px;display:inline-flex;align-items:center;gap:4px">Envie${ico("chev","ico tag-chev")}</button>`:`<span class="tag" style="margin-top:12px;cursor:default;height:28px;font-size:13px">${esc(statusLine(b.id))}</span>`):""}</div>
