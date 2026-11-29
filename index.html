@@ -1821,7 +1821,8 @@ function newsRows(names){
   const ln=new Set(names.map(a=>norm(lastName(a))));
   const key=b=>norm(b.title).split(" ").slice(0,4).join(" ")+"|"+norm(lastName(b.author));
   const rows=[], seen=new Set();
-  const push=(b,date,precise,fmt)=>{ if(!b||S.hidden[b.id]||/conversations? avec|entretiens?|conf[ée]rences|l'int[ée]grale/i.test(b.title)) return; const k=key(b); if(seen.has(k)) return; seen.add(k);
+  const mine=new Set(Object.keys(S.lib).filter(id=>BY[id]).map(id=>key(BY[id])));
+  const push=(b,date,precise,fmt)=>{ if(!b||S.hidden[b.id]||S.lib[b.id]||mine.has(key(b))||/conversations? avec|entretiens?|conf[ée]rences|l'int[ée]grale/i.test(b.title)) return; const k=key(b); if(seen.has(k)) return; seen.add(k);
     rows.push({b,date,precise,fmt,a:names.find(a=>norm(lastName(a))===norm(lastName(b.author)))||firstAuthor(b.author)}); };
   BOOKS.filter(b=>b.recent&&!b.ext&&ln.has(norm(lastName(b.author)))).forEach(b=>push(b,b.recent,true,"Grand format"));
   if(NEWS.k===names.join("|")) (NEWS.items||[]).forEach(it=>push(BY[it.id],it.date,it.precise,it.fmt));
@@ -2505,11 +2506,11 @@ function newsSection(au){
   const td=today();
   const said=new Set();
   const line=r=>{ const soon=r.precise?r.date>td:+r.date>+td.slice(0,4);
-    const why=!f&&!said.has(r.a)&&said.add(r.a)&&au.src[r.a]&&BY[au.src[r.a]]?`<span class="nw-why">Vous avez lu « ${esc(BY[au.src[r.a]].title)} »</span>`:"";
+    const why=!f&&!said.has(r.a)&&au.src[r.a]&&BY[au.src[r.a]]&&au.src[r.a]!==r.b.id&&said.add(r.a)?`<span class="nw-why">Vous avez lu « ${esc(BY[au.src[r.a]].title)} »</span>`:"";
     return `${soon?`<span class="nw-soon">À paraître</span> `:""}${esc(r.fmt)} · ${newsDate(r)}${why}`; };
   const sub=au.mine?`Parus ces 18 derniers mois chez ${authors.length>1?`les ${authors.length} auteurs`:"l'auteur"} que vous lisez.`:"Chez les auteurs de vos recommandations, en attendant vos premières lectures.";
   return `<section class="nw" style="margin-top:32px" aria-labelledby="nwT">
-    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><h3 class="t-title3" id="nwT">Nouveautés de vos auteurs</h3>${n?`<span class="t-foot muted">${n}</span>`:""}</div>
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><h3 class="t-title3" id="nwT">Nouveautés de vos auteurs</h3></div>
     <p class="t-sub muted" style="margin-top:4px">${sub}</p>
     ${authors.length>1?`<div class="nw-chips" role="tablist" aria-label="Filtrer par auteur">
       <button class="tag${f?"":" on"}" role="tab" aria-selected="${!f}" data-a="newsA" data-q="">Tous</button>
