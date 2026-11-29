@@ -2520,7 +2520,7 @@ function newsSection(au){
     ${busy&&!n?`<p class="t-foot muted" style="margin-top:8px">Recherche des dernières parutions…</p>`:""}
     ${!busy&&!n?`<p class="t-sub muted" style="padding:16px 0">${NEWS.failed===au.names.join("|")?"Impossible de charger les nouveautés pour l'instant.":"Pas de nouveauté récente chez vos auteurs."}</p>`:""}
     ${f?`<button class="b b-text" data-a="sqAuthor" data-q="${esc(f)}" style="margin-top:8px">Tous les livres de ${esc(f)}</button>`
-      :n>4?`<button class="b b-text" data-a="newsMore" style="margin-top:8px">${T.newsMore?"Voir moins":`Voir les ${n} nouveautés`}</button>`:""}
+      :n>4?`<button class="b b-text" data-a="newsMore" style="margin-top:8px">${T.newsMore?"Voir moins":"Voir toutes les nouveautés"}</button>`:""}
   </section>`;
 }
 function vDiscover(){
