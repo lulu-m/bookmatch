@@ -1932,7 +1932,7 @@ function lists(p){
   return {want:e.filter(([k,v])=>v.s>0&&!FEAT[k].bad).sort((a,b)=>b[1].s-a[1].s), avoid:e.filter(([k,v])=>v.s<0).sort((a,b)=>a[1].s-b[1].s)};
 }
 const join=a=>a.length<2?a.join(""):a.slice(0,-1).join(", ")+" et "+a[a.length-1];
-const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
+const cap=s=>{ s=String(s??""); return s.charAt(0).toUpperCase()+s.slice(1); };   // sans planter si le texte manque
 const lastName=a=>a.split(" et ")[0].split(" ").slice(-1)[0];
 function portrait(p){
   const P=S.prefs; const us=Object.keys(P.univ).filter(u=>P.univ[u]===1);
@@ -2018,12 +2018,14 @@ function why(b,p,r=score(b,p)){
   return {text,src:[...new Set(src)].filter(id=>S.lib[id]).slice(0,2)};
 }
 // Découverte : un univers jamais choisi, mais compatible avec les préférences narratives
+// Une section qui plante disparaît, sans faire tomber toute la page
+const safe=f=>{ try{ return f(); }catch(e){ console.error(e); return null; } };
 function discovery(p){
   const P=S.prefs;
-  const pool=BOOKS.filter(b=>!b.future&&!S.lib[b.id]&&!S.hidden[b.id]&&!rejected(b)&&b.univ.every(u=>P.univ[u]!==1&&(p.LU[u]||0)<.5))
+  const pool=BOOKS.filter(b=>!b.future&&b.univ&&b.univ.length&&UPH[b.univ[0]]&&!S.lib[b.id]&&!S.hidden[b.id]&&!rejected(b)&&(!SUMOK.size||hasSum(b))&&b.univ.every(u=>P.univ[u]!==1&&(p.LU[u]||0)<.5))
     .map(b=>({b,r:score(b,p)})).sort((x,y)=>y.r.c.N-x.r.c.N);
   const x=pool.find(y=>!T.passed.includes(y.b.id))||pool[0]; if(!x) return null;
-  const sh=Object.entries(x.b.f).filter(([f,v])=>v>=.6&&!FEAT[f].bad&&p.F[f]&&p.F[f].s>.3).sort((a,b)=>b[1]-a[1]).slice(0,2).map(([f])=>FEAT[f].phr);
+  const sh=Object.entries(x.b.f||{}).filter(([f,v])=>v>=.6&&FEAT[f]&&!FEAT[f].bad&&p.F[f]&&p.F[f].s>.3).sort((a,b)=>b[1]-a[1]).slice(0,2).map(([f])=>FEAT[f].phr);
   const u=x.b.univ[0];
   return {b:x.b,u,text:`${cap(UPH[u])} ne fait pas encore partie de vos lectures${sh.length?`, mais vous y trouverez ${join(sh)}`:""}.`};
 }
@@ -2594,15 +2596,15 @@ function newsSection(au){
 function vDiscover(){
   const p=derive(); const {list}=heroPick(p); const hero=list[0];
   if(hero&&!S.history.find(x=>x.id===hero.b.id)){ S.history.unshift({id:hero.b.id,action:"Proposé",date:today()}); save(); }
-  const w=hero?why(hero.b,p,hero.r):null; const disc=discovery(p); const comp=completion();
+  const w=hero?why(hero.b,p,hero.r):null; const disc=safe(()=>discovery(p)); const comp=safe(completion);
   const top=list.filter(x=>!x.b.future).slice(0,5); const cards=list.filter(x=>!x.b.future).slice(0,10);
   preloadCovers(cards.map(x=>x.b.id),true); preloadCovers(list.slice(0,60).map(x=>x.b.id),false); const nRead=Object.values(S.lib).filter(e=>e.status==="lu"||e.feeling).length;
-  const bc=becauseRail(p,top.map(x=>x.b.id));
+  const bc=safe(()=>becauseRail(p,top.map(x=>x.b.id)));
   const otherU=UNIV.map(([u])=>u).filter(u=>S.prefs.univ[u]!==1&&(p.LU[u]||0)<.5);
   const pistes=[...(disc?[disc.u]:[]),...otherU.filter(u=>!disc||u!==disc.u)].slice(0,5);
   const moods=profileMoods(list);
   const others=seeded(list.slice(1,15),T.seed).filter(x=>!disc||x.b.id!==disc.b.id).slice(0,8);
-  const au=myAuthors(list); loadNews(au.names); const news=newsSection(au);
+  const au=safe(()=>myAuthors(list))||{names:[],src:{},mine:false}; safe(()=>loadNews(au.names)); const news=safe(()=>newsSection(au))||"";
   const missing=Object.entries(comp.parts).filter(([,v])=>v<1).map(([k])=>k);
   const missLabel={A:"vos univers",B:"vos préférences d'écriture",C:"vos humeurs favorites",D:"vos habitudes de lecture",E:"quelques avis de lecture",F:"vos formats préférés"};
   return `<div class="scroll ${(T.sq||"").trim()?"has-q":""}" data-scroll="disc"><div class="pad">${largeHead("Découvrir")}
