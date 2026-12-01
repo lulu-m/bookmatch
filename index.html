@@ -1643,9 +1643,17 @@ var SB=null, USER=null, _push=null;
 T.acc={step:"email",email:"",code:"",busy:false,err:""};
 function sbInit(){
   if(SB||!window.supabase) return;
-  SB=window.supabase.createClient(API,ANON,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:"bm-auth"}});
+  SB=window.supabase.createClient(API,ANON,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storageKey:"bm-auth"}});
   SB.auth.getSession().then(({data})=>{ USER=(data.session&&data.session.user)||null; if(USER) pullProfile(); render(); });
-  SB.auth.onAuthStateChange((ev,s)=>{ USER=(s&&s.user)||null; });
+  // Connexion par le lien de l'e-mail : on ferme la fenêtre, on récupère le profil et on nettoie l'adresse
+  SB.auth.onAuthStateChange((ev,s)=>{
+    const was=USER; USER=(s&&s.user)||null;
+    if(ev==="SIGNED_IN"&&USER&&!was&&!T.acc.busy){
+      if(T.sheet&&T.sheet.v==="account") T.sheet=null;
+      if(location.hash.includes("access_token")) history.replaceState(null,"",location.pathname);
+      pullProfile().then(()=>{ toast("Vous êtes connecté"); render(); });
+    }
+  });
 }
 window.addEventListener("load",sbInit);
 // À la connexion : on récupère le profil du compte (ou on y envoie celui du téléphone s'il est plus récent)
@@ -2211,7 +2219,8 @@ function vOnb(){
       <div class="pad" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:12px;padding-bottom:40px">
         <h1 style="font:700 30px/36px var(--ui)">Votre prochain livre, choisi pour vous.</h1>
         <p class="t-body">Dites-nous ce que vous avez aimé, et surtout pourquoi. BookMatch apprend vos goûts à chaque lecture.</p>
-        <button class="b b-primary b-block" data-a="onbGo" data-step="univers" style="margin-top:12px">Commencer</button></div></div>`;
+        <button class="b b-primary b-block" data-a="onbGo" data-step="univers" style="margin-top:12px">Commencer</button>
+        <button class="b b-text b-block" data-a="accOpen" style="text-decoration:underline">J'ai déjà un compte</button></div></div>`;
   }
   if(o.step==="univers"){
     /* Pile de cartes « univers » : à droite = j'aime, à gauche = pas pour moi */
@@ -2695,8 +2704,9 @@ function vProfile(){
       <p class="t-foot muted" style="margin:8px 16px 0">Touchez une ligne pour voir d'où elle vient, ou la corriger.</p>`:""}
     <h2 class="label group-title">Compte</h2>
     <div class="group">${USER?`<div class="row" style="cursor:default"><span style="display:flex;flex-direction:column;gap:1px"><span>${esc(USER.email||"")}</span><span class="t-foot muted">Profil sauvegardé sur tous vos appareils</span></span></div>
-      <button class="row" data-a="logout"><span>Se déconnecter</span></button>`
-      :`<button class="row" data-a="accOpen"><span style="display:flex;flex-direction:column;gap:1px"><span>Sauvegarder mon profil</span><span class="t-foot muted">Retrouvez vos livres sur tous vos appareils</span></span>${ico("chev","chev")}</button>`}</div>
+      <button class="row" data-a="logout"><span>Se déconnecter</span></button>
+      <button class="row" data-a="delAccount"><span style="color:var(--danger)">Supprimer mon compte</span></button>`
+      :`<button class="row" data-a="accOpen"><span style="display:flex;flex-direction:column;gap:1px"><span>Se connecter ou créer un compte</span><span class="t-foot muted">Retrouvez votre profil et vos livres sur tous vos appareils</span></span>${ico("chev","chev")}</button>`}</div>
     <div class="group" style="margin-top:24px">
       <button class="row" data-a="history"><span>Historique des recommandations</span><span class="r">${S.history.length}${ico("chev","chev")}</span></button>
       <button class="row" data-a="premium"><span>BookMatch Premium</span>${ico("chev","chev")}</button></div>
@@ -2930,16 +2940,16 @@ const SHEETS={
   account(){
     const a=T.acc;
     const body=a.step==="email"
-      ?`<p class="t-body">Recevez un code par e-mail pour retrouver votre profil et vos livres sur tous vos appareils. Pas de mot de passe.</p>
+      ?`<p class="t-body">Saisissez votre e-mail. Si vous n'avez pas encore de compte, il est créé automatiquement. Pas de mot de passe.</p>
         <label class="field" style="margin-top:16px"><input id="accEmail" type="email" inputmode="email" autocomplete="email" placeholder="Votre adresse e-mail" value="${esc(a.email)}" aria-label="Adresse e-mail"></label>
         ${a.err?`<p class="t-foot" style="color:var(--danger);margin-top:8px">${esc(a.err)}</p>`:""}
         <button class="b b-primary b-block" style="margin-top:16px" data-a="accSend" ${a.busy?"disabled":""}>${a.busy?"Envoi…":"Recevoir un code"}</button>`
-      :`<p class="t-body">Saisissez le code à 6 chiffres envoyé à <strong>${esc(a.email)}</strong>.</p>
+      :`<p class="t-body">Saisissez le code à 6 chiffres envoyé à <strong>${esc(a.email)}</strong>, ou touchez le lien dans l'e-mail.</p>
         <label class="field" style="margin-top:16px"><input id="accCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" value="${esc(a.code)}" aria-label="Code reçu par e-mail"></label>
         ${a.err?`<p class="t-foot" style="color:var(--danger);margin-top:8px">${esc(a.err)}</p>`:""}
         <button class="b b-primary b-block" style="margin-top:16px" data-a="accVerify" ${a.busy?"disabled":""}>${a.busy?"Vérification…":"Valider"}</button>
         <button class="b b-text b-block" style="margin-top:8px" data-a="accBack">Changer d'adresse ou renvoyer le code</button>`;
-    return `<section class="sheet ${anim()}" role="dialog" aria-modal="true" aria-label="Sauvegarder mon profil">${shead("Sauvegarder mon profil")}<div class="pad" style="padding-bottom:32px">${body}</div></section>`;
+    return `<section class="sheet ${anim()}" role="dialog" aria-modal="true" aria-label="Se connecter">${shead("Se connecter")}<div class="pad" style="padding-bottom:32px">${body}</div></section>`;
   },
   add(){
     const q=T.addQ||"";
@@ -3320,7 +3330,7 @@ const A={
     if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ T.acc.err="Cette adresse e-mail ne semble pas valide."; render(); return; }
     if(!SB){ T.acc.err="Connexion impossible pour l'instant. Vérifiez votre réseau."; render(); return; }
     Object.assign(T.acc,{busy:true,err:""}); render();
-    const {error}=await SB.auth.signInWithOtp({email,options:{shouldCreateUser:true}});
+    const {error}=await SB.auth.signInWithOtp({email,options:{shouldCreateUser:true,emailRedirectTo:location.origin+location.pathname}});
     Object.assign(T.acc,error?{busy:false,err:/rate|limit/i.test(error.message)?"Trop de demandes. Réessayez dans quelques minutes.":"L'envoi a échoué. Réessayez."}:{busy:false,step:"code",code:""}); render();
   },
   async accVerify(){
@@ -3330,6 +3340,14 @@ const A={
     const {data,error}=await SB.auth.verifyOtp({email:T.acc.email.trim(),token,type:"email"});
     if(error){ Object.assign(T.acc,{busy:false,err:"Code incorrect ou expiré."}); render(); return; }
     USER=data.user; T.acc.busy=false; T.sheet=null; await pullProfile(); render(); toast("Profil sauvegardé");
+  },
+  // Suppression définitive du compte et de son profil (fonction sécurisée côté Supabase)
+  async delAccount(){
+    if(!T.delAsk){ T.delAsk=true; toast("Touchez encore pour supprimer définitivement votre compte"); render(); setTimeout(()=>{T.delAsk=false},5000); return; }
+    T.delAsk=false;
+    const {error}=await SB.rpc("delete_my_account");
+    if(error){ toast("La suppression a échoué. Réessayez."); render(); return; }
+    try{ await SB.auth.signOut(); }catch(e){} USER=null; toast("Votre compte a été supprimé."); render();
   },
   accBack(){ Object.assign(T.acc,{step:"email",code:"",err:""}); render(); },
   async logout(){ try{ await SB.auth.signOut(); }catch(e){} USER=null; render(); toast("Vous êtes déconnecté. Vos livres restent sur ce téléphone."); },
