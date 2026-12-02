@@ -203,6 +203,7 @@ textarea.area:focus{box-shadow:0 0 0 2px var(--ink)}
 /* Confirmation tout en bas de l'écran, par-dessus la barre d'onglets, juste au-dessus de la barre d'accueil de l'iPhone */
 #phone .toast{bottom:calc(12px + env(safe-area-inset-bottom,0px)) !important;z-index:60;min-height:56px;border-radius:999px !important;padding:0 8px 0 20px;animation:toastUp .32s cubic-bezier(.2,.9,.3,1.2) both}
 #phone .toast svg{width:20px;height:20px;flex:none}
+#phone .toast button{color:#fff !important;text-decoration:underline;text-underline-offset:3px;flex:none}   /* « Annuler » lisible sur le fond noir */
 @keyframes toastUp{from{opacity:0;transform:translateY(120%)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){#phone .toast{animation:none}}
 .choice{appearance:none;cursor:pointer;border:1px solid var(--stone);background:transparent;border-radius:12px;padding:12px 16px;text-align:left;color:var(--ink);display:flex;flex-direction:column;gap:4px;font:500 15px/20px var(--ui)}
@@ -911,8 +912,12 @@ html,body{font-family:var(--ui)}
 #phone .rc-card{flex:none;width:calc(100% - 56px);max-width:330px;scroll-snap-align:start;border-radius:28px;background:var(--paper,#fff);box-shadow:0 1px 2px rgba(0,0,0,.06),0 14px 36px rgba(0,0,0,.10);overflow:hidden;display:flex;flex-direction:column;border:0;padding:0;text-align:left;color:var(--ink)}
 #phone .rc-top{appearance:none;border:0;cursor:pointer;flex:1 0 232px;min-height:232px;background:var(--sand);display:flex;align-items:center;justify-content:center;padding:0}
 #phone .rc-body{padding:16px 16px 20px;display:flex;flex-direction:column;gap:6px;flex:none}   /* le texte garde sa taille : l'espace en trop va à la couverture */
-#phone .rc-head{display:grid;grid-template-columns:1fr 44px;gap:8px;align-items:start}
-#phone .rc-head .rec-mark{margin:-2px -10px 0 0}
+#phone .rc-head{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:start}
+#phone .rc-head .rec-acts{margin:-2px -10px 0 0}
+/* Marque-page + « ⋯ » (Envies, Déjà lu, Pas pour moi) côte à côte */
+#phone .rec-acts{display:flex;align-items:center;flex:none}
+#phone .rec-acts .rec-mark+.rec-mark{margin-left:-6px}
+#phone .rec-dot3 svg{width:22px;height:22px}
 #phone .rc-title{margin:4px 0 0;font:600 20px/24px var(--ui);letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #phone .rc-why{margin:4px 0 0;display:flex;gap:8px;align-items:flex-start;font:400 14px/20px var(--ui);color:var(--ink)}
 #phone .rc-genre{margin:4px 0 0;font:400 14px/20px var(--ui);color:var(--ink)}   /* genre du livre (sous-genre, sinon univers) */
@@ -1992,6 +1997,9 @@ const rejected=b=>b.univ.some(x=>S.prefs.univ[x]===-1);
 const KEPT={};
 const inWish=id=>!!(S.lib[id]&&S.lib[id].status==="envie");
 const markBtn=b=>{ const on=inWish(b.id); return `<button class="rec-mark${on?" on":""}" data-a="${on?"unwish":"wish"}" data-id="${b.id}" aria-pressed="${on}" aria-label="${on?"Retirer « "+esc(b.title)+" » de vos envies":"Ajouter « "+esc(b.title)+" » à vos envies"}">${ico(on?"markOn":"mark")}</button>`; };
+// Bouton « ⋯ » : ouvre la feuille Envies / Déjà lu / Pas pour moi
+const actsBtn=b=>`<button class="rec-mark rec-dot3" data-a="recActs" data-id="${b.id}" aria-label="Plus d'actions pour « ${esc(b.title)} »">${ico("more")}</button>`;
+const recActs=b=>`<span class="rec-acts">${markBtn(b)}${actsBtn(b)}</span>`;
 // Guides pratiques, manuels, livres de droit ou de cours : trouvables par la recherche, jamais recommandés
 const PRACTICAL=/pour les nuls|\bguide (pratique|de |d'|du |des |illustr)|\bmanuel (de |d'|des |du |élémentaire|visuel)|\bdroit (constitutionnel|p[ée]nal|des |du |civil|international|administratif|fiscal)|^droit |tests psychotechniques|exercices de|\batlas\b|dictionnaire|^catalogue|grossesse|allaitement|r[ée]gime (minceur|alimentaire)|recettes|ressources humaines|\bpnl\b|marketing|code de la route|annales|\bcahier/i;
 function candidates(p,opts={}){
@@ -2569,7 +2577,7 @@ function rcCard(x,p,i){
       <div class="rc-head"><div style="display:flex;flex-direction:column;gap:6px;min-width:0">
         <h3 class="rc-title"><button class="linkish" data-a="open" data-id="${b.id}">${esc(b.title)}</button></h3>
         <span class="t-sub muted">${esc(b.author)}</span></div>
-        ${markBtn(b)}</div>
+        ${recActs(b)}</div>
       <p class="rc-genre">${esc(b.sub||b.genre||b.univ[0]||"")}</p>
     </div></article>`;
 }
@@ -2594,7 +2602,7 @@ function newsSection(au){
     ${authors.length>1?`<div class="nw-chips" role="tablist" aria-label="Filtrer par auteur">
       <button class="tag${f?"":" on"}" role="tab" aria-selected="${!f}" data-a="newsA" data-q="">Tous</button>
       ${authors.map(a=>`<button class="tag${f===a?" on":""}" role="tab" aria-selected="${f===a}" data-a="newsA" data-q="${esc(a)}">${esc(a)}</button>`).join("")}</div>`:""}
-    <div class="nw-list">${shown.map(r=>bkRowAct(r.b,markBtn(r.b),line(r))).join("")}
+    <div class="nw-list">${shown.map(r=>bkRowAct(r.b,recActs(r.b),line(r))).join("")}
       ${busy&&!n?[0,1,2].map(()=>`<div class="brow nw-skel" aria-hidden="true"><i></i><span><b></b><b></b><b></b></span></div>`).join(""):""}</div>
     ${busy&&!n?`<p class="t-foot muted" style="margin-top:8px">Recherche des dernières parutions…</p>`:""}
     ${!busy&&!n?`<p class="t-sub muted" style="padding:16px 0">${NEWS.failed===au.names.join("|")?"Impossible de charger les nouveautés pour l'instant.":"Pas de nouveauté récente chez vos auteurs."}</p>`:""}
@@ -3013,6 +3021,16 @@ const SHEETS={
     return `<section class="sheet ${anim()}" role="dialog" aria-modal="true" aria-label="Écarter">${shead("Écarter")}
       <div class="sheet-body"><p class="t-sub muted" style="margin-bottom:12px">Pourquoi ? BookMatch s'en souviendra pour ${esc(b.title)} et les suivants.</p>
       <div class="group">${r.map(([k,l])=>`<button class="row" data-a="nfmReason" data-id="${b.id}" data-r="${k}"><span>${l}</span>${ico("chev","chev")}</button>`).join("")}</div><div style="height:24px"></div></div></section>`;
+  },
+  // Feuille « ⋯ » des recommandations et des nouveautés
+  recActs(s){
+    const b=BY[s.id], w=inWish(b.id);
+    return `<section class="sheet ${anim()}" role="dialog" aria-modal="true" aria-label="Actions pour ${esc(b.title)}">${shead(esc(b.title))}
+      <div class="sheet-body"><div class="group">
+        <button class="row" data-a="${w?"recUnwish":"wish"}" data-id="${b.id}"><span>${w?"Retirer de mes envies":"Ajouter à mes envies"}</span>${ico("chev","chev")}</button>
+        <button class="row" data-a="recRead" data-id="${b.id}"><span>Je l'ai déjà lu</span>${ico("chev","chev")}</button>
+        <button class="row" data-a="recNo" data-id="${b.id}"><span>Pas pour moi</span>${ico("chev","chev")}</button>
+      </div><div style="height:24px"></div></div></section>`;
   },
   ficheMore(s){
     const b=BY[s.id];
@@ -3470,6 +3488,17 @@ const A={
     if(T.prevSheet==="assistant"){ T.prevSheet=null; T.sheet={v:"assistant"}; } render(); scrollChat(); },
   removeWish(d){ const prev=S.lib[d.id]; delete S.lib[d.id]; T.stack.pop(); update(); toast("Retiré de vos envies",()=>{S.lib[d.id]=prev}); },
   notForMe(d){ sheet("notForMe",{id:d.id}); },
+  // « ⋯ » : feuille d'actions, puis Déjà lu (va en bibliothèque, avis proposé) et Pas pour moi (disparaît partout)
+  recActs(d){ sheet("recActs",{id:d.id}); },
+  recUnwish(d){ T.sheet=null; A.unwish(d); },
+  recRead(d){ const prev=S.lib[d.id]; S.lib[d.id]={status:"lu",date:today()};
+    const h=S.history.find(x=>x.id===d.id); if(h) h.action="Déjà lu"; else S.history.unshift({id:d.id,action:"Déjà lu",date:today()});
+    save(); T.draft={feeling:null,pos:[],neg:[],comment:"",stars:0};
+    toast("Rangé dans votre bibliothèque",()=>{ if(prev) S.lib[d.id]=prev; else delete S.lib[d.id]; T.sheet=null; });
+    sheet("eval",{id:d.id,m:"fin"}); },
+  recNo(d){ S.hidden[d.id]="non"; S.skips[d.id]=(S.skips[d.id]||0)+1;
+    const h=S.history.find(x=>x.id===d.id); if(h) h.action="Écarté"; else S.history.unshift({id:d.id,action:"Écarté",date:today()});
+    T.sheet=null; save(); toast("Ne vous sera plus proposé",()=>{ delete S.hidden[d.id]; }); render(); },
   nfmReason(d){ const map={violence:["vi",-.6],lent:["ry",.6]};
     if(d.r==="deja"){ T.draft={feeling:null,pos:[],neg:[],comment:"",stars:0}; S.lib[d.id]={status:"lu",date:today()}; save(); sheet("eval",{id:d.id,m:"fin"}); return; }
     S.hidden[d.id]=d.r; if(map[d.r]) S.signals.push({f:map[d.r][0],d:map[d.r][1]});
