@@ -1649,12 +1649,13 @@ function save(){try{ if(S.ext){ Object.keys(S.lib||{}).forEach(keepExt); ((S.onb
    COMPTES LECTEURS (Supabase) : connexion par code reçu par e-mail,
    profil et bibliothèque synchronisés entre les appareils
    ========================================================= */
-var SB=null, USER=null, _push=null;
+var SB=null, USER=null, _push=null, AUTH="wait";
 T.acc={step:"pw",email:"",pw:"",code:"",busy:false,err:""};
 function sbInit(){
-  if(SB||!window.supabase) return;
+  if(SB) return;
+  if(!window.supabase){ AUTH="off"; render(); return; }
   SB=window.supabase.createClient(API,ANON,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storageKey:"bm-auth"}});
-  SB.auth.getSession().then(({data})=>{ USER=(data.session&&data.session.user)||null; if(USER) pullProfile(); render(); });
+  SB.auth.getSession().then(({data})=>{ USER=(data.session&&data.session.user)||null; AUTH="ready"; if(USER) pullProfile(); render(); }).catch(()=>{ AUTH="off"; render(); });
   // Connexion par le lien de l'e-mail : on ferme la fenêtre, on récupère le profil et on nettoie l'adresse
   SB.auth.onAuthStateChange((ev,s)=>{
     const was=USER; USER=(s&&s.user)||null;
@@ -1667,6 +1668,8 @@ function sbInit(){
 }
 window.addEventListener("load",sbInit);
 // À la connexion : on récupère le profil du compte (ou on y envoie celui du téléphone s'il est plus récent)
+// Remet l'app à zéro sur ce téléphone (les données restent dans le compte)
+function resetLocal(){ S=fresh(); S.ext={}; try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){} Object.assign(T,{tab:"decouvrir",stack:[],sheet:null}); T.acc={step:"pw",email:"",pw:"",code:"",busy:false,err:""}; }
 async function pullProfile(){
   try{
     const {data,error}=await SB.from("profiles").select("data,updated_at").eq("user_id",USER.id).maybeSingle();
@@ -2208,14 +2211,16 @@ function render(){
   _onDisc=onDisc;
   const keep={}; phone.querySelectorAll("[data-scroll]").forEach(el=>keep[el.dataset.scroll]=el.scrollTop);
   let h="";
-  if(S.mode==="entry"){ S.mode="onb"; } if(false) h=vEntry();
+  const gate=!USER&&AUTH!=="off";
+  if(S.mode==="entry"){ S.mode="onb"; }
+  if(gate) h=vGate();
   else if(S.mode==="onb") h=vOnb();
   else {
     let tv; try{ tv=vTab(); }catch(err){ console.error(err); tv=`<div class="scroll" data-scroll="err"><div class="pad top"><div class="empty"><p class="t-head">Cette page n'a pas pu s'afficher</p><p class="t-sub muted">${esc(String(err&&err.message||err))}</p><button class="b b-ghost" data-a="tab" data-t="biblio">Aller à la Bibliothèque</button></div></div></div>`; }
     h=`<div class="layer">${tv}</div><div class="fadebar"></div>${dock()}`;
     T.stack.forEach((s,i)=>{ const top=i===T.stack.length-1; h+=`<div class="layer pushed ${top&&T.anim==="push"?"push-enter":""}">${VIEWS[s.v](s)}</div>`; });
   }
-  if(T.sheet) h+=`<div class="scrim ${T.anim==="sheet"?"fade-enter":""}" data-a="closeSheet"></div>`+SHEETS[T.sheet.v](T.sheet);
+  if(T.sheet&&!gate) h+=`<div class="scrim ${T.anim==="sheet"?"fade-enter":""}" data-a="closeSheet"></div>`+SHEETS[T.sheet.v](T.sheet);
   if(T.toast) h+=`<div class="toast" role="status"><span style="display:flex;align-items:center;gap:10px">${ico("check")}${esc(T.toast.msg)}</span>${T.toast.undo?`<button data-a="undo">Annuler</button>`:""}</div>`;
   phone.innerHTML=h;
   if(T.anim==null) phone.querySelectorAll("[data-scroll]").forEach(el=>{ if(keep[el.dataset.scroll]!=null) el.scrollTop=keep[el.dataset.scroll]; });
@@ -2230,6 +2235,17 @@ function sheet(v,o={}){T.sheet=Object.assign({v},o);T.anim="sheet";render()}
 function closeSheet(){T.sheet=null;render()}
 const largeHead=(title,right)=>`<div style="display:flex;justify-content:space-between;align-items:flex-end;padding-top:56px"><h1 class="t-large">${title}</h1>${right||""}</div>`;
 
+/* ---------- Connexion obligatoire ---------- */
+function vGate(){
+  if(AUTH==="wait") return `<div class="layer" style="background:var(--kraft);display:flex;align-items:center;justify-content:center"><p class="t-foot muted">Chargement…</p></div>`;
+  const d=["vargas-pars","herbert-dune","perrin-eau"].map(id=>BY[id]).filter(Boolean);
+  return `<div class="layer" style="background:var(--kraft)"><div class="scroll" data-scroll="gate">
+    ${d.length===3?`<div style="display:flex;justify-content:center;align-items:flex-end;gap:12px;padding-top:80px;height:300px">
+      <div style="transform:rotate(-5deg) translateY(10px)">${cover(d[0],80,12)}</div><div>${cover(d[1],102,16)}</div><div style="transform:translateY(-12px)">${cover(d[2],88,13)}</div></div>`:""}
+    <div class="pad" style="display:flex;flex-direction:column;padding-top:32px;padding-bottom:40px">
+    <h1 style="font:700 30px/36px var(--ui);margin-bottom:12px">Bienvenue sur BookMatch</h1>
+    <div>${accBody()}</div></div></div></div>`;
+}
 /* ---------- Entrée du prototype ---------- */
 function vEntry(){
   return `<div class="layer" style="background:var(--kraft)"><div class="pad top" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;padding-bottom:40px;gap:12px">
@@ -2256,8 +2272,7 @@ function vOnb(){
       <div class="pad" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:12px;padding-bottom:40px">
         <h1 style="font:700 30px/36px var(--ui)">Votre prochain livre, choisi pour vous.</h1>
         <p class="t-body">Dites-nous ce que vous avez aimé, et surtout pourquoi. BookMatch apprend vos goûts à chaque lecture.</p>
-        <button class="b b-primary b-block" data-a="onbGo" data-step="univers" style="margin-top:12px">Commencer</button>
-        <button class="b b-text b-block" data-a="accOpen" style="text-decoration:underline">J'ai déjà un compte</button></div></div>`;
+        <button class="b b-primary b-block" data-a="onbGo" data-step="univers" style="margin-top:12px">Commencer</button></div></div>`;
   }
   if(o.step==="univers"){
     /* Pile de cartes « univers » : à droite = j'aime, à gauche = pas pour moi */
@@ -2989,8 +3004,8 @@ const VIEWS={
 const shead=(title,left,right)=>`<div class="grabber"></div><div class="sheet-head"><span style="justify-self:start">${left||`<button class="b b-text" data-a="closeSheet">Annuler</button>`}</span><span class="title">${title}</span><span style="justify-self:end">${right||""}</span></div>`;
 const anim=()=>T.anim==="sheet"?"sheet-enter":"";
 const prefFormat=b=>{ const f=S.prefs.formats.find(k=>!b||b.ed[k]); return f||"any"; };
-const SHEETS={
-  account(){
+// Formulaire de connexion (e-mail + mot de passe), utilisé par la feuille et par l'écran d'accueil obligatoire
+function accBody(){
     const a=T.acc;
     const err=a.err?`<p class="t-foot" style="color:var(--danger);margin-top:8px">${esc(a.err)}</p>`:"";
     const body=a.step==="pw"
@@ -3011,8 +3026,11 @@ const SHEETS={
         ${a.err?`<p class="t-foot" style="color:var(--danger);margin-top:8px">${esc(a.err)}</p>`:""}
         <button class="b b-primary b-block" style="margin-top:16px" data-a="accVerify" ${a.busy?"disabled":""}>${a.busy?"Vérification…":"Valider"}</button>
         <button class="b b-text b-block" style="margin-top:8px" data-a="accBack">Changer d'adresse ou renvoyer le code</button>`;
-
-    return `<section class="sheet ${anim()}" role="dialog" aria-modal="true" aria-label="Se connecter">${shead("Se connecter")}<div class="pad" style="padding-bottom:32px">${body}</div></section>`;
+    return body;
+}
+const SHEETS={
+  account(){
+    return `<section class="sheet ${anim()}" role="dialog" aria-modal="true" aria-label="Se connecter">${shead("Se connecter")}<div class="pad" style="padding-bottom:32px">${accBody()}</div></section>`;
   },
   add(){
     const q=T.addQ||"";
@@ -3420,7 +3438,7 @@ const A={
     T.delAsk=false;
     const {error}=await SB.rpc("delete_my_account");
     if(error){ toast("La suppression a échoué. Réessayez."); render(); return; }
-    try{ await SB.auth.signOut(); }catch(e){} USER=null; toast("Votre compte a été supprimé."); render();
+    try{ await SB.auth.signOut(); }catch(e){} USER=null; resetLocal(); toast("Votre compte a été supprimé"); render();
   },
   // Connexion par mot de passe ; si le compte n'existe pas, on le crée (sans e-mail) puis on connecte
   async accGo(){
@@ -3445,7 +3463,12 @@ const A={
   accForgot(){ Object.assign(T.acc,{step:"email",code:"",err:""}); render(); },
   accPwBack(){ Object.assign(T.acc,{step:"pw",err:""}); render(); },
   accBack(){ Object.assign(T.acc,{step:"email",code:"",err:""}); render(); },
-  async logout(){ try{ await SB.auth.signOut(); }catch(e){} USER=null; render(); toast("Vous êtes déconnecté. Vos livres restent sur ce téléphone."); },
+  async logout(){
+    clearTimeout(_push);
+    try{ await SB.from("profiles").upsert({user_id:USER.id,data:S,updated_at:new Date(S.updatedAt||Date.now()).toISOString()}); }catch(e){}
+    try{ await SB.auth.signOut(); }catch(e){}
+    USER=null; resetLocal(); toast("Vous êtes déconnecté"); render();
+  },
   reset(){ try{localStorage.removeItem(KEY)}catch(e){} S=fresh(); Object.assign(T,{tab:"decouvrir",stack:[],sheet:null,chat:[],toast:null,mood:null,passed:[],seed:1}); render(); },
   toEntry(){ S.mode="entry"; T.stack=[]; T.sheet=null; update(); },
   newAccount(){ S=fresh(); S.mode="onb"; S.name="Toi"; T.onbQ=""; T.mood=null; T.passed=[]; update(); },
