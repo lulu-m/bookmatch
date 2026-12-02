@@ -1850,7 +1850,7 @@ function myAuthors(list){
   // Les auteurs que vous suivez (« Ajouter à vos auteurs ») restent toujours, même au-delà des 8
   const fav=(S.prefs.authors||[]).map(firstAuthor).filter(a=>names.includes(a));
   const top=names.slice(0,8); fav.forEach(a=>{ if(!top.includes(a)) top.push(a); });
-  return {names:top,src,mine,fav};
+  return {names:top,src,mine,fav,sc};
 }
 const NEWS=(()=>{ try{ return JSON.parse(localStorage.getItem("bm-news")||"null")||{}; }catch(e){ return {}; } })();
 function loadNews(names){
@@ -2610,9 +2610,23 @@ function rcCard(x,p,i){
     </div></article>`;
 }
 /* Section « Nouveautés de vos auteurs » : filtre par auteur, date et format, raison, marque-page */
-function newsSection(au){
+// Proximité d'une nouveauté avec le profil du lecteur (même calcul que les recommandations).
+// Livre encore peu décrit (sans genre ni profil de lecture) : on prend le style habituel de l'auteur,
+// c'est-à-dire la moyenne de ses autres livres connus de l'app.
+function newsFit(r,au,p){
+  const b=r.b, known=b.univ.length>0||Object.keys(b.f||{}).length>0;
+  let fit;
+  if(known) fit=score(b,p).t;
+  else { const n=norm(lastName(b.author)), same=BOOKS.filter(x=>x.id!==b.id&&(x.univ.length||Object.keys(x.f||{}).length)&&norm(lastName(x.author))===n).slice(0,12);
+    fit=same.length?same.reduce((t,x)=>t+score(x,p).t,0)/same.length:0; }
+  // Petit bonus pour les auteurs qui comptent le plus pour vous (adorés, suivis)
+  const top=Math.max(1,...Object.values(au.sc||{}));
+  return fit+.12*((au.sc&&au.sc[r.a])||0)/top;
+}
+function newsSection(au,p){
   if(!au.names.length) return "";
-  const all=newsRows(au.names), busy=NEWS._busy===au.names.join("|")&&!(NEWS.k===au.names.join("|"));
+  // Trié selon votre profil : la nouveauté la plus proche de ce que vous aimez passe en premier
+  const all=newsRows(au.names).map(r=>({...r,fit:p?safe(()=>newsFit(r,au,p))||0:0})).sort((x,y)=>y.fit-x.fit), busy=NEWS._busy===au.names.join("|")&&!(NEWS.k===au.names.join("|"));
   const authors=au.names.filter(a=>all.some(r=>r.a===a));
   const f=authors.includes(T.newsA)?T.newsA:"";
   let rows=f?all.filter(r=>r.a===f):all;
@@ -2624,7 +2638,7 @@ function newsSection(au){
     const read=au.src[r.a]&&BY[au.src[r.a]]&&au.src[r.a]!==r.b.id, follows=(au.fav||[]).includes(r.a);
     const why=!f&&!said.has(r.a)&&(read||follows)&&said.add(r.a)?`<span class="nw-why">${read?`Vous avez lu « ${esc(BY[au.src[r.a]].title)} »`:"Vous suivez cet auteur"}</span>`:"";
     return `${soon?`<span class="nw-soon">À paraître</span> `:""}${esc(r.fmt)} · ${newsDate(r)}${why}`; };
-  const sub=au.mine?`Parus ces 18 derniers mois chez ${authors.length>1?`les ${authors.length} auteurs`:"l'auteur"} que vous lisez, aimez ou suivez.`:"Chez les auteurs de vos recommandations, en attendant vos premières lectures.";
+  const sub=au.mine?`Parus ces 18 derniers mois chez ${authors.length>1?`les ${authors.length} auteurs`:"l'auteur"} que vous lisez, aimez ou suivez, du plus proche de vos goûts au moins proche.`:"Chez les auteurs de vos recommandations, en attendant vos premières lectures.";
   return `<section class="nw" style="margin-top:32px" aria-labelledby="nwT">
     <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><h3 class="t-title3" id="nwT">Nouveautés de vos auteurs</h3></div>
     <p class="t-sub muted" style="margin-top:4px">${sub}</p>
@@ -2650,7 +2664,7 @@ function vDiscover(){
   const pistes=[...(disc?[disc.u]:[]),...otherU.filter(u=>!disc||u!==disc.u)].slice(0,5);
   const moods=profileMoods(list);
   const others=seeded(list.slice(1,15),T.seed).filter(x=>!disc||x.b.id!==disc.b.id).slice(0,8);
-  const au=safe(()=>myAuthors(list))||{names:[],src:{},mine:false}; safe(()=>loadNews(au.names)); const news=safe(()=>newsSection(au))||"";
+  const au=safe(()=>myAuthors(list))||{names:[],src:{},mine:false}; safe(()=>loadNews(au.names)); const news=safe(()=>newsSection(au,p))||"";
   const missing=Object.entries(comp.parts).filter(([,v])=>v<1).map(([k])=>k);
   const missLabel={A:"vos univers",B:"vos préférences d'écriture",C:"vos humeurs favorites",D:"vos habitudes de lecture",E:"quelques avis de lecture",F:"vos formats préférés"};
   return `<div class="scroll ${(T.sq||"").trim()?"has-q":""}" data-scroll="disc"><div class="pad">${largeHead("Découvrir")}
