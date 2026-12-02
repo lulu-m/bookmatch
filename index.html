@@ -1999,7 +1999,8 @@ const inWish=id=>!!(S.lib[id]&&S.lib[id].status==="envie");
 const markBtn=b=>{ const on=inWish(b.id); return `<button class="rec-mark${on?" on":""}" data-a="${on?"unwish":"wish"}" data-id="${b.id}" aria-pressed="${on}" aria-label="${on?"Retirer « "+esc(b.title)+" » de vos envies":"Ajouter « "+esc(b.title)+" » à vos envies"}">${ico(on?"markOn":"mark")}</button>`; };
 // Bouton « ⋯ » : ouvre la feuille Envies / Déjà lu / Pas pour moi
 const actsBtn=b=>`<button class="rec-mark rec-dot3" data-a="recActs" data-id="${b.id}" aria-label="Plus d'actions pour « ${esc(b.title)} »">${ico("more")}</button>`;
-const recActs=b=>`<span class="rec-acts">${markBtn(b)}${actsBtn(b)}</span>`;
+// Seul le « ⋯ » reste : « Ajouter à mes envies » est dans la feuille
+const recActs=b=>`<span class="rec-acts">${actsBtn(b)}</span>`;
 // Guides pratiques, manuels, livres de droit ou de cours : trouvables par la recherche, jamais recommandés
 const PRACTICAL=/pour les nuls|\bguide (pratique|de |d'|du |des |illustr)|\bmanuel (de |d'|des |du |élémentaire|visuel)|\bdroit (constitutionnel|p[ée]nal|des |du |civil|international|administratif|fiscal)|^droit |tests psychotechniques|exercices de|\batlas\b|dictionnaire|^catalogue|grossesse|allaitement|r[ée]gime (minceur|alimentaire)|recettes|ressources humaines|\bpnl\b|marketing|code de la route|annales|\bcahier/i;
 function candidates(p,opts={}){
