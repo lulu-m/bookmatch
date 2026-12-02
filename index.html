@@ -1691,7 +1691,9 @@ function pushProfile(now){
 const API="https://tmdbgqvuzngognqixvtx.supabase.co", ANON="sb_publishable_67qHRqiKoT9D4dXYxerq1g_iEEs8LNE";
 S.ext=S.ext||{};                       // fiches des livres venus du catalogue (pour les retrouver hors ligne)
 const REMOTE={};                       // résultats de recherche déjà reçus : requête → liste d'identifiants
-const RM_BAD=new Set();                // couvertures distantes floues ou absentes (on garde la couverture générée)
+// Verdict mémorisé par couverture distante : 1 = vraie image, 0 = image vide (Google renvoie parfois une page toute blanche)
+const CV_OK=(()=>{ try{ return JSON.parse(localStorage.getItem("bm-cvok")||"{}"); }catch(e){ return {}; } })();
+const RM_BAD=new Set(Object.keys(CV_OK).filter(k=>CV_OK[k]===0));                // couvertures distantes floues ou absentes (on garde la couverture générée)
 // Transforme une fiche du catalogue en livre utilisable par l'app
 // Titre propre : le titre principal seulement, comme en librairie
 function cleanTitle(t,author){
@@ -2125,8 +2127,26 @@ function coverClassic(b,w){
 // ===== Couvertures rapides =====
 const coverSrc=(id,w)=>`covers/${id}.jpg`;
 const IMG_OK=new Set();   // images déjà chargées dans cette session
+// Image vide : plus de 99 % de pixels presque blancs (aucun titre, aucun filet)
+function isBlank(im){ const c=document.createElement("canvas"); c.width=24; c.height=36; const x=c.getContext("2d",{willReadFrequently:true});
+  x.drawImage(im,0,0,24,36); const d=x.getImageData(0,0,24,36).data; let w=0;
+  for(let i=0;i<d.length;i+=4) if(Math.min(d[i],d[i+1],d[i+2])>242) w++;
+  return w/(d.length/4)>.99; }
+// Couverture vide détectée : on l'oublie partout et on affiche la couverture générée à la place
+function markBlank(url){ CV_OK[url]=0; RM_BAD.add(url); try{ localStorage.setItem("bm-cvok",JSON.stringify(CV_OK)); }catch(e){}
+  document.querySelectorAll("img.rm-cover").forEach(im=>{ if(im.getAttribute("src")===url) im.remove(); });
+  // Les fonds teintés de ce livre sont recalculés avec la couleur de la couverture générée
+  document.querySelectorAll("[data-tint],[data-tintbg]").forEach(el=>{ const id=el.dataset.tint||el.dataset.tintbg; if(BY[id]&&BY[id].cover===url){ delete TINT[id]; delete el.dataset.done; } });
+  if(typeof tintCards==="function") tintCards(); }
+// Lecture de l'image via wsrv.nl (Google n'autorise pas la lecture directe des pixels), en tout petit
+function probeCover(url,cb){ if(url in CV_OK) return cb(CV_OK[url]===1);
+  const im=new Image(); im.crossOrigin="anonymous"; im.referrerPolicy="no-referrer";
+  im.onload=()=>{ let ok=true; try{ ok=!isBlank(im); }catch(e){}
+    if(ok){ CV_OK[url]=1; try{ localStorage.setItem("bm-cvok",JSON.stringify(CV_OK)); }catch(e){} } else markBlank(url); cb(ok); };
+  im.onerror=()=>cb(true);   // sonde indisponible : on garde l'image
+  im.src="https://wsrv.nl/?w=48&output=jpg&url="+encodeURIComponent(url); }
 // Quand une image a fini de charger : on la mémorise et on la fait apparaître en fondu
-document.addEventListener("load",e=>{ const im=e.target; if(im&&im.classList&&im.classList.contains("rm-cover")){ if(im.naturalWidth>=250&&im.naturalHeight>im.naturalWidth*1.2) im.classList.add("in"); else { RM_BAD.add(im.getAttribute("src")); im.remove(); } return; } },true);
+document.addEventListener("load",e=>{ const im=e.target; if(im&&im.classList&&im.classList.contains("rm-cover")){ if(im.naturalWidth>=250&&im.naturalHeight>im.naturalWidth*1.2){ const u=im.getAttribute("src"); probeCover(u,ok=>{ if(ok) im.classList.add("in"); }); } else { RM_BAD.add(im.getAttribute("src")); im.remove(); } return; } },true);
 document.addEventListener("error",e=>{ const im=e.target; if(im&&im.classList&&im.classList.contains("rm-cover")){ RM_BAD.add(im.getAttribute("src")); im.remove(); } },true);
 document.addEventListener("load",e=>{ const t=e.target; if(t&&t.tagName==="IMG"&&t.closest&&t.closest(".cv-img")){ IMG_OK.add(t.getAttribute("src")); t.classList.add("in"); } },true);
 // Préchargement discret des couvertures probables (recommandations du moment), quand le téléphone est libre
@@ -2547,13 +2567,13 @@ function tintCards(){
   document.querySelectorAll(".rc-top[data-tint],[data-tintbg]").forEach(el=>{
     const id=el.dataset.tint||el.dataset.tintbg, b=BY[id]; if(!b||el.dataset.done) return; el.dataset.done=1;
     const apply=c=>{ if(!c) return; saveTint(id,c); const bg=tintBg(c); if(el.classList.contains("tint-under")){ el.style.setProperty("--tc",bg); sizeTint(el); } else el.style.background=el.classList.contains("tint-fade")?tintFade(bg):bg; };
-    if(TINT[id]) return apply(TINT[id]);
-    // Couverture générée : la couleur de son univers
+    // Couverture générée (aucune vraie, ou vraie mais vide) : la couleur de son univers
     if(!REAL_COVERS.has(id)&&!(b.cover&&!RM_BAD.has(b.cover))) return apply(hexRgb(CL_COLOR[b.univ[0]]||"#3A2E1E"));
+    if(TINT[id]) return apply(TINT[id]);
     // Couvertures d'autres sites : lues via wsrv.nl (service d'images gratuit qui autorise cette lecture), en tout petit
     const src=REAL_COVERS.has(id)?coverSrc(id,132):"https://wsrv.nl/?w=48&output=jpg&url="+encodeURIComponent(b.cover), im=new Image();
     im.crossOrigin="anonymous"; im.referrerPolicy="no-referrer";
-    im.onload=()=>{ try{ apply(dominant(im)); }catch(e){ /* image d'un autre site sans autorisation : on garde le gris */ } };
+    im.onload=()=>{ try{ if(!REAL_COVERS.has(id)&&isBlank(im)){ markBlank(b.cover); return apply(hexRgb(CL_COLOR[b.univ[0]]||"#3A2E1E")); } apply(dominant(im)); }catch(e){ /* image d'un autre site sans autorisation : on garde le gris */ } };
     im.src=src;
   });
 }
