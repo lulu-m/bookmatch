@@ -2638,7 +2638,7 @@ function newsSection(au,p){
     const read=au.src[r.a]&&BY[au.src[r.a]]&&au.src[r.a]!==r.b.id, follows=(au.fav||[]).includes(r.a);
     const why=!f&&!said.has(r.a)&&(read||follows)&&said.add(r.a)?`<span class="nw-why">${read?`Vous avez lu « ${esc(BY[au.src[r.a]].title)} »`:"Vous suivez cet auteur"}</span>`:"";
     return `${soon?`<span class="nw-soon">À paraître</span> `:""}${esc(r.fmt)} · ${newsDate(r)}${why}`; };
-  const sub=au.mine?`Parus ces 18 derniers mois chez ${authors.length>1?`les ${authors.length} auteurs`:"l'auteur"} que vous lisez, aimez ou suivez, du plus proche de vos goûts au moins proche.`:"Chez les auteurs de vos recommandations, en attendant vos premières lectures.";
+  const sub=au.mine?"Leurs sorties des 18 derniers mois, classées selon vos goûts.":"Chez les auteurs de vos recommandations, en attendant vos premières lectures.";
   return `<section class="nw" style="margin-top:32px" aria-labelledby="nwT">
     <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><h3 class="t-title3" id="nwT">Nouveautés de vos auteurs</h3></div>
     <p class="t-sub muted" style="margin-top:4px">${sub}</p>
