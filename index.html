@@ -2792,7 +2792,7 @@ const VIEWS={
       <p class="t-foot muted">Auteur</p>
       <h1 class="t-large" style="margin:6px 0 0">${esc(a)}</h1>
       <p class="t-sub muted" style="margin-top:6px">${own.length} livre${own.length>1?"s":""} dans le catalogue</p>
-      <button class="b ${fav?"b-primary":"b-ghost"}" data-a="favAuthorToggle" data-q="${esc(a)}" aria-pressed="${fav}" style="margin-top:16px">${fav?"Dans vos auteurs":"Ajouter à vos auteurs"}</button>
+      <button class="b b-line" data-a="favAuthorToggle" data-q="${esc(a)}" aria-pressed="${fav}" aria-label="${fav?`Ne plus suivre ${esc(a)}`:`Suivre ${esc(a)}`}" style="margin-top:16px;display:inline-flex;align-items:center;gap:6px">${fav?`${ico("check")}Suivi`:"Suivre"}</button>
       ${own.length?`<h2 class="label" style="margin:28px 0 8px">Ses livres</h2>
         <div class="seg-scroll" role="tablist" aria-label="Filtrer ses livres" style="margin-bottom:8px">
           <button role="tab" aria-selected="${f==="out"}" data-a="authorF" data-f="out">Parus · ${out.length}</button>
@@ -2882,9 +2882,9 @@ const VIEWS={
     return `${navBar("Historique littéraire")}<div class="scroll" data-scroll="edhi"><div class="pad">
       <p class="t-sub muted" style="margin:4px 0 8px">Construit à partir de vos avis. Touchez un livre pour modifier votre avis.</p>
       ${groups.map(([f,t])=>sec(t,byF(f))).join("")}${sec("Abandonnés",ab)}
-      <h2 class="label group-title" style="margin-left:0">Auteurs favoris</h2>
+      <h2 class="label group-title" style="margin-left:0">Auteurs suivis</h2>
       <div class="tags">${authors.map(a=>`<button class="tag ${P.authors.includes(a)?"on":""}" aria-pressed="${P.authors.includes(a)}" data-a="togglePref" data-k="authors" data-v="${esc(a)}">${P.authors.includes(a)?ico("check"):""}${esc(a)}</button>`).join("")}</div>
-      <p class="t-foot muted" style="margin-top:8px">Les auteurs de vos livres adorés ou appréciés sont proposés ici.</p>
+      <p class="t-foot muted" style="margin-top:8px">Touchez un auteur pour le suivre. Ceux de vos livres adorés ou appréciés sont proposés ici.</p>
       <div class="group" style="margin-top:24px"><button class="row" data-a="tab" data-t="envies"><span>Livres à découvrir</span><span class="r">Envies${ico("chev","chev")}</span></button></div>
     </div><div style="height:48px"></div></div>`;
   },
@@ -3289,7 +3289,7 @@ function profileDigest(p){
   if(ul.length) lines.push("Univers aimés : "+ul.join(", "));
   if(ur.length) lines.push("Univers écartés : "+ur.join(", "));
   if(P.sub.length) lines.push("Sous-genres aimés : "+P.sub.join(", "));
-  if(P.authors.length) lines.push("Auteurs favoris : "+P.authors.join(", "));
+  if(P.authors.length) lines.push("Auteurs suivis : "+P.authors.join(", "));
   const lib=Object.entries(S.lib).filter(([id,e])=>BY[id]&&e.feeling).slice(0,12).map(([id,e])=>{
     const b=BY[id]; let s=`« ${b.title} » (${b.author}) : ${FEEL[e.feeling].label.toLowerCase()}`;
     if((e.pos||[]).length) s+=` ; a aimé : ${e.pos.map(k=>posL[k]||k).join(", ").toLowerCase()}`;
@@ -3428,7 +3428,10 @@ const A={
   sqSearch(){ const q=(T.sq||"").trim(); if(!q) return; const i=document.getElementById("smartQ"); if(i) i.blur(); push("search",{q}); },
   sumMore(d){ T.sumOpen=d.id; T.anim=null; render(); },
   authorF(d){ const top=T.stack[T.stack.length-1]; if(top&&top.v==="author"){ top.f=d.f; T.anim=null; render(); } },
-  favAuthorToggle(d){ const L=S.prefs.authors; if(L.includes(d.q)) S.prefs.authors=L.filter(x=>x!==d.q); else L.push(d.q); update(); },
+  favAuthorToggle(d){ const L=S.prefs.authors, was=L.includes(d.q);
+    if(was) S.prefs.authors=L.filter(x=>x!==d.q); else L.push(d.q);
+    toast(was?`Vous ne suivez plus ${d.q}`:`Vous suivez ${d.q}`,()=>{ if(was) S.prefs.authors.push(d.q); else S.prefs.authors=S.prefs.authors.filter(x=>x!==d.q); update(); });
+    update(); },
   sqOpen(d){ const i=document.getElementById("smartQ"); if(i) i.blur(); push("fiche",{id:d.id}); },
   newsA(d){ T.newsA=d.q||""; T.newsMore=false; T.anim=null; render(); },
   newsMore(){ T.newsMore=!T.newsMore; T.anim=null; render(); },
