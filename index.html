@@ -1650,7 +1650,7 @@ function save(){try{ if(S.ext){ Object.keys(S.lib||{}).forEach(keepExt); ((S.onb
    profil et bibliothèque synchronisés entre les appareils
    ========================================================= */
 var SB=null, USER=null, _push=null;
-T.acc={step:"email",email:"",code:"",busy:false,err:""};
+T.acc={step:"pw",email:"",pw:"",code:"",busy:false,err:""};
 function sbInit(){
   if(SB||!window.supabase) return;
   SB=window.supabase.createClient(API,ANON,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storageKey:"bm-auth"}});
@@ -2756,7 +2756,7 @@ function vProfile(){
       ${avoid.slice(0,4).map(([k,v])=>`<button class="row" data-a="trait" data-k="${k}"><span style="display:flex;flex-direction:column;gap:1px"><span>${FEAT[k].neg}</span><span class="t-foot muted">Évité · ${srcTxt(k,v)}</span></span><span class="r">${meterHtml(v.s,true)}${ico("chev","chev")}</span></button>`).join("")}</div>
       <p class="t-foot muted" style="margin:8px 16px 0">Touchez une ligne pour voir d'où elle vient, ou la corriger.</p>`:""}
     <h2 class="label group-title">Compte</h2>
-    <div class="group">${USER?`<div class="row" style="cursor:default"><span style="display:flex;flex-direction:column;gap:1px"><span>${esc(USER.email||"")}</span><span class="t-foot muted">Profil sauvegardé sur tous vos appareils</span></span></div>
+    <div class="group">${USER?`<div class="row" style="cursor:default"><span style="display:flex;flex-direction:column;gap:1px"><span>${esc(USER.email||"")}</span><span class="t-foot muted">Connecté · profil sauvegardé sur tous vos appareils</span></span></div>
       <button class="row" data-a="logout"><span>Se déconnecter</span></button>
       <button class="row" data-a="delAccount"><span style="color:var(--danger)">Supprimer mon compte</span></button>`
       :`<button class="row" data-a="accOpen"><span style="display:flex;flex-direction:column;gap:1px"><span>Se connecter ou créer un compte</span><span class="t-foot muted">Retrouvez votre profil et vos livres sur tous vos appareils</span></span>${ico("chev","chev")}</button>`}</div>
@@ -2992,16 +2992,26 @@ const prefFormat=b=>{ const f=S.prefs.formats.find(k=>!b||b.ed[k]); return f||"a
 const SHEETS={
   account(){
     const a=T.acc;
-    const body=a.step==="email"
+    const err=a.err?`<p class="t-foot" style="color:var(--danger);margin-top:8px">${esc(a.err)}</p>`:"";
+    const body=a.step==="pw"
+      ?`<p class="t-body">Saisissez votre e-mail et un mot de passe. Si vous n'avez pas encore de compte, il est créé automatiquement.</p>
+        <label class="field" style="margin-top:16px"><input id="accEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="Votre adresse e-mail" value="${esc(a.email)}" aria-label="Adresse e-mail"></label>
+        <label class="field" style="margin-top:8px"><input id="accPw" type="password" autocomplete="current-password" placeholder="Mot de passe (6 caractères minimum)" value="${esc(a.pw)}" aria-label="Mot de passe"></label>
+        ${err}
+        <button class="b b-primary b-block" style="margin-top:16px" data-a="accGo" ${a.busy?"disabled":""}>${a.busy?"Connexion…":"Continuer"}</button>
+        <button class="b b-text b-block" style="margin-top:8px;text-decoration:underline" data-a="accForgot">Mot de passe oublié ? Recevoir un code</button>`
+      :a.step==="email"
       ?`<p class="t-body">Saisissez votre e-mail. Si vous n'avez pas encore de compte, il est créé automatiquement. Pas de mot de passe.</p>
         <label class="field" style="margin-top:16px"><input id="accEmail" type="email" inputmode="email" autocomplete="email" placeholder="Votre adresse e-mail" value="${esc(a.email)}" aria-label="Adresse e-mail"></label>
         ${a.err?`<p class="t-foot" style="color:var(--danger);margin-top:8px">${esc(a.err)}</p>`:""}
-        <button class="b b-primary b-block" style="margin-top:16px" data-a="accSend" ${a.busy?"disabled":""}>${a.busy?"Envoi…":"Recevoir un code"}</button>`
+        <button class="b b-primary b-block" style="margin-top:16px" data-a="accSend" ${a.busy?"disabled":""}>${a.busy?"Envoi…":"Recevoir un code"}</button>
+        <button class="b b-text b-block" style="margin-top:8px;text-decoration:underline" data-a="accPwBack">Se connecter avec un mot de passe</button>`
       :`<p class="t-body">Saisissez le code à 6 chiffres envoyé à <strong>${esc(a.email)}</strong>, ou touchez le lien dans l'e-mail.</p>
         <label class="field" style="margin-top:16px"><input id="accCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" value="${esc(a.code)}" aria-label="Code reçu par e-mail"></label>
         ${a.err?`<p class="t-foot" style="color:var(--danger);margin-top:8px">${esc(a.err)}</p>`:""}
         <button class="b b-primary b-block" style="margin-top:16px" data-a="accVerify" ${a.busy?"disabled":""}>${a.busy?"Vérification…":"Valider"}</button>
         <button class="b b-text b-block" style="margin-top:8px" data-a="accBack">Changer d'adresse ou renvoyer le code</button>`;
+
     return `<section class="sheet ${anim()}" role="dialog" aria-modal="true" aria-label="Se connecter">${shead("Se connecter")}<div class="pad" style="padding-bottom:32px">${body}</div></section>`;
   },
   add(){
@@ -3387,7 +3397,7 @@ function learnedSentence(b,diff,feeling){
 }
 function syncDraft(){ const c=document.getElementById("comment"); if(c&&T.draft) T.draft.comment=c.value; const p=document.getElementById("pageIn"); if(p&&T.draft) T.draft.page=p.value; }
 const A={
-  accOpen(){ sbInit(); T.acc={step:"email",email:T.acc.email||"",code:"",busy:false,err:""}; T.sheet={v:"account"}; T.anim="sheet"; render(); },
+  accOpen(){ sbInit(); T.acc={step:"pw",email:T.acc.email||"",pw:"",code:"",busy:false,err:""}; T.sheet={v:"account"}; T.anim="sheet"; render(); },
   async accSend(){
     const email=(T.acc.email||"").trim();
     if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ T.acc.err="Cette adresse e-mail ne semble pas valide."; render(); return; }
@@ -3412,6 +3422,28 @@ const A={
     if(error){ toast("La suppression a échoué. Réessayez."); render(); return; }
     try{ await SB.auth.signOut(); }catch(e){} USER=null; toast("Votre compte a été supprimé."); render();
   },
+  // Connexion par mot de passe ; si le compte n'existe pas, on le crée (sans e-mail) puis on connecte
+  async accGo(){
+    const a=T.acc, email=(a.email||"").trim().toLowerCase(), pw=a.pw||"";
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ a.err="Cette adresse e-mail ne semble pas valide."; render(); return; }
+    if(pw.length<6){ a.err="Le mot de passe doit faire au moins 6 caractères."; render(); return; }
+    if(!SB){ a.err="Connexion impossible pour l'instant. Vérifiez votre réseau."; render(); return; }
+    Object.assign(a,{busy:true,err:""}); render();
+    const done=async(msg)=>{ a.busy=false; a.pw=""; T.sheet=null; await pullProfile(); toast(msg); render(); };
+    let r=await SB.auth.signInWithPassword({email,password:pw});
+    if(!r.error){ USER=r.data.user; return done("Vous êtes connecté"); }
+    // Pas de compte avec ce couple : on tente la création
+    try{
+      const res=await fetch(API+"/functions/v1/account-create",{method:"POST",headers:{"Content-Type":"application/json",apikey:ANON},body:JSON.stringify({email,password:pw})});
+      if(res.status===409){ Object.assign(a,{busy:false,err:"Mot de passe incorrect pour ce compte."}); render(); return; }
+      if(!res.ok) throw 0;
+      r=await SB.auth.signInWithPassword({email,password:pw});
+      if(r.error) throw 0;
+      USER=r.data.user; return done("Votre compte est créé");
+    }catch(e){ Object.assign(a,{busy:false,err:"La connexion a échoué. Réessayez."}); render(); }
+  },
+  accForgot(){ Object.assign(T.acc,{step:"email",code:"",err:""}); render(); },
+  accPwBack(){ Object.assign(T.acc,{step:"pw",err:""}); render(); },
   accBack(){ Object.assign(T.acc,{step:"email",code:"",err:""}); render(); },
   async logout(){ try{ await SB.auth.signOut(); }catch(e){} USER=null; render(); toast("Vous êtes déconnecté. Vos livres restent sur ce téléphone."); },
   reset(){ try{localStorage.removeItem(KEY)}catch(e){} S=fresh(); Object.assign(T,{tab:"decouvrir",stack:[],sheet:null,chat:[],toast:null,mood:null,passed:[],seed:1}); render(); },
@@ -3600,10 +3632,12 @@ document.addEventListener("focusin",e=>{ if(e.target.id==="smartQ") sqRefresh();
 document.addEventListener("focusout",e=>{ if(e.target.id==="smartQ") setTimeout(()=>{ if(document.activeElement!==document.getElementById("smartQ")){ const d=document.getElementById("smartDrop"); if(d){ d.innerHTML=""; d.classList.remove("open"); } } },160); });
 // Entrée : applique la première suggestion
 document.addEventListener("keydown",e=>{ if(e.target.id==="smartQ"&&e.key==="Enter"){ e.preventDefault(); A.sqSearch(); } });
+document.addEventListener("keydown",e=>{ if((e.target.id==="accPw"||e.target.id==="accEmail")&&e.key==="Enter"&&T.acc.step==="pw"){ e.preventDefault(); A.accGo(); } });
 document.addEventListener("input",e=>{
   if(e.target.id==="onbSearch"){ T.onbQ=e.target.value; const q=T.onbQ; document.getElementById("onbResults").innerHTML=onbResults(q); remoteSearch(q,()=>{ const el=document.getElementById("onbResults"); if(el&&T.onbQ===q) el.innerHTML=onbResults(q); }); }
   if(e.target.id==="smartQ"){ T.sq=e.target.value; const q=T.sq; clearTimeout(window._sqT); window._sqT=setTimeout(sqRefresh,120); remoteSearch(q,()=>{ if(T.sq===q) sqRefresh(); }); }
   if(e.target.id==="accEmail"){ T.acc.email=e.target.value; return; }
+  if(e.target.id==="accPw"){ T.acc.pw=e.target.value; return; }
   if(e.target.id==="accCode"){ T.acc.code=e.target.value; if(e.target.value.replace(/\D/g,"").length===6) A.accVerify(); return; }
   if(e.target.id==="addQ"){ T.addQ=e.target.value; const q=T.addQ; document.getElementById("addResults").innerHTML=addResults(q); remoteSearch(q,()=>{ const el=document.getElementById("addResults"); if(el&&T.addQ===q) el.innerHTML=addResults(q); }); }
   if(e.target.id==="libQ"){ T.libQuery=e.target.value; const pos=e.target.selectionStart; render(); const i=document.getElementById("libQ"); if(i){i.focus();i.setSelectionRange(pos,pos);} }
