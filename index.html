@@ -916,6 +916,8 @@ html,body{font-family:var(--ui)}
 #phone .rc-head .rec-acts{margin:0 -4px 0 0}
 /* Marque-page + « ⋯ » (Envies, Déjà lu, Pas pour moi) côte à côte */
 #phone .rec-acts{display:flex;align-items:center;flex:none}
+/* Nom de l'auteur cliquable sur la fiche livre : souligné comme les autres CTA texte, cible tactile 44 px */
+#phone .au-link{margin-top:-6px;min-height:44px;padding:0 8px;background:none;border:none;color:var(--ink);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;cursor:pointer}
 #phone .rec-acts .rec-mark+.rec-mark{margin-left:-6px}
 /* « ⋯ » affordant : rond, contour 1 px comme les boutons secondaires (« Suivre »), cible tactile 44 px */
 #phone .rec-mark.rec-dot3{width:40px;height:40px;margin:2px;border:1px solid #C8C8C3;background:transparent;color:var(--ink)}
@@ -2910,7 +2912,7 @@ const VIEWS={
     const tc=TINT[b.id]?tintBg(TINT[b.id]):"";
     return `${navBar("").replace('<div style="','<div class="fiche-nav" style="')}
     <div class="scroll fiche-scroll" data-scroll="f-${b.id}" style="position:relative"><div class="tint-under" data-tintbg="${b.id}" aria-hidden="true"${tc?` style="--tc:${tc}"`:""}></div><div class="fiche-hero" style="position:relative;display:flex;flex-direction:column;align-items:center;padding:102px 20px 32px;text-align:center">${cover(b,150,21)}
-      <h1 class="t-book" style="margin-top:20px;font-size:28px;line-height:32px">${esc(b.title)}</h1><span class="t-body" style="margin-top:4px">${esc(b.author)}</span>
+      <h1 class="t-book" style="margin-top:20px;font-size:28px;line-height:32px">${esc(b.title)}</h1><button class="t-body au-link" data-a="sqAuthor" data-q="${esc(firstAuthor(b.author))}" aria-label="Voir la page de ${esc(firstAuthor(b.author))}">${esc(b.author)}</button>
       <span class="t-foot muted" style="margin-top:4px">${[b.genre,b.future?"À paraître":yearTxt(b.year),b.pages?b.pages+" pages":""].filter(Boolean).map(esc).join(" · ")}</span>
       ${e?(e.status==="envie"?`<button class="tag" data-a="haveIt" data-id="${b.id}" aria-label="Envie : ranger ce livre dans ma bibliothèque" style="margin-top:12px;height:28px;font-size:13px;display:inline-flex;align-items:center;gap:4px">Envie${ico("chev","ico tag-chev")}</button>`:`<span class="tag" style="margin-top:12px;cursor:default;height:28px;font-size:13px">${esc(statusLine(b.id))}</span>`):""}</div>
       <div class="pad" style="position:relative;padding-top:24px;display:flex;flex-direction:column;gap:24px">
