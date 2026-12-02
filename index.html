@@ -1655,7 +1655,19 @@ function sbInit(){
   if(SB) return;
   if(!window.supabase){ AUTH="off"; render(); return; }
   SB=window.supabase.createClient(API,ANON,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storageKey:"bm-auth"}});
-  SB.auth.getSession().then(({data})=>{ USER=(data.session&&data.session.user)||null; AUTH="ready"; if(USER) pullProfile(); render(); }).catch(()=>{ AUTH="off"; render(); });
+  // Déconnexion générale : quand AUTH_EPOCH change, tous les téléphones repassent par la page de connexion
+  const AUTH_EPOCH="2026-12-02";
+  (async()=>{
+    let ep=null; try{ ep=localStorage.getItem("bm-auth-epoch"); }catch(e){}
+    if(ep!==AUTH_EPOCH){
+      const {data}=await SB.auth.getSession();
+      if(data&&data.session) resetLocal();          // ses livres sont déjà dans son compte
+      try{ await SB.auth.signOut({scope:"local"}); }catch(e){}
+      try{ localStorage.removeItem("bm-auth"); localStorage.setItem("bm-auth-epoch",AUTH_EPOCH); }catch(e){}
+    }
+    const {data}=await SB.auth.getSession();
+    USER=(data.session&&data.session.user)||null; AUTH="ready"; if(USER) pullProfile(); render();
+  })().catch(()=>{ AUTH="off"; render(); });
   // Connexion par le lien de l'e-mail : on ferme la fenêtre, on récupère le profil et on nettoie l'adresse
   SB.auth.onAuthStateChange((ev,s)=>{
     const was=USER; USER=(s&&s.user)||null;
