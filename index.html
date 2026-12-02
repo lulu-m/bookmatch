@@ -1847,7 +1847,10 @@ function myAuthors(list){
   const mine=names.length>0;
   // Pas encore de lectures : les auteurs de vos recommandations
   if(names.length<4) (list||[]).forEach(x=>{ const a=firstAuthor(x.b.author); if(a&&!names.includes(a)&&names.length<6) names.push(a); });
-  return {names:names.slice(0,8),src,mine};
+  // Les auteurs que vous suivez (« Ajouter à vos auteurs ») restent toujours, même au-delà des 8
+  const fav=(S.prefs.authors||[]).map(firstAuthor).filter(a=>names.includes(a));
+  const top=names.slice(0,8); fav.forEach(a=>{ if(!top.includes(a)) top.push(a); });
+  return {names:top,src,mine,fav};
 }
 const NEWS=(()=>{ try{ return JSON.parse(localStorage.getItem("bm-news")||"null")||{}; }catch(e){ return {}; } })();
 function loadNews(names){
@@ -2618,9 +2621,10 @@ function newsSection(au){
   const td=today();
   const said=new Set();
   const line=r=>{ const soon=r.precise?r.date>td:+r.date>+td.slice(0,4);
-    const why=!f&&!said.has(r.a)&&au.src[r.a]&&BY[au.src[r.a]]&&au.src[r.a]!==r.b.id&&said.add(r.a)?`<span class="nw-why">Vous avez lu « ${esc(BY[au.src[r.a]].title)} »</span>`:"";
+    const read=au.src[r.a]&&BY[au.src[r.a]]&&au.src[r.a]!==r.b.id, follows=(au.fav||[]).includes(r.a);
+    const why=!f&&!said.has(r.a)&&(read||follows)&&said.add(r.a)?`<span class="nw-why">${read?`Vous avez lu « ${esc(BY[au.src[r.a]].title)} »`:"Vous suivez cet auteur"}</span>`:"";
     return `${soon?`<span class="nw-soon">À paraître</span> `:""}${esc(r.fmt)} · ${newsDate(r)}${why}`; };
-  const sub=au.mine?`Parus ces 18 derniers mois chez ${authors.length>1?`les ${authors.length} auteurs`:"l'auteur"} que vous lisez.`:"Chez les auteurs de vos recommandations, en attendant vos premières lectures.";
+  const sub=au.mine?`Parus ces 18 derniers mois chez ${authors.length>1?`les ${authors.length} auteurs`:"l'auteur"} que vous lisez, aimez ou suivez.`:"Chez les auteurs de vos recommandations, en attendant vos premières lectures.";
   return `<section class="nw" style="margin-top:32px" aria-labelledby="nwT">
     <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><h3 class="t-title3" id="nwT">Nouveautés de vos auteurs</h3></div>
     <p class="t-sub muted" style="margin-top:4px">${sub}</p>
