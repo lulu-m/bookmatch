@@ -1650,7 +1650,11 @@ function save(){try{ if(S.ext){ Object.keys(S.lib||{}).forEach(keepExt); ((S.onb
    profil et bibliothèque synchronisés entre les appareils
    ========================================================= */
 var SB=null, USER=null, _push=null, AUTH="wait";
-T.acc={step:"pw",email:"",pw:"",code:"",busy:false,err:""};
+// Premier écran : « Créer un compte » si personne ne s'est jamais connecté sur cet appareil, sinon « Se connecter »
+const hadAccount=()=>{ try{ return localStorage.getItem("bm-had-account")==="1"; }catch(e){ return false; } };
+const markAccount=()=>{ try{ localStorage.setItem("bm-had-account","1"); }catch(e){} };
+const firstStep=()=>hadAccount()?"pw":"signup";
+T.acc={step:firstStep(),email:"",pw:"",code:"",busy:false,err:""};
 function sbInit(){
   if(SB) return;
   if(!window.supabase){ AUTH="off"; render(); return; }
@@ -1659,21 +1663,25 @@ function sbInit(){
   const AUTH_EPOCH="2026-12-02";
   (async()=>{
     let ep=null; try{ ep=localStorage.getItem("bm-auth-epoch"); }catch(e){}
-    if(ep!==AUTH_EPOCH){
+    const fromLink=/access_token|[?&]code=/.test(location.hash+location.search);
+    if(fromLink){ try{ localStorage.setItem("bm-auth-epoch",AUTH_EPOCH); }catch(e){} }
+    else if(ep!==AUTH_EPOCH){
       const {data}=await SB.auth.getSession();
       if(data&&data.session) resetLocal();          // ses livres sont déjà dans son compte
       try{ await SB.auth.signOut({scope:"local"}); }catch(e){}
       try{ localStorage.removeItem("bm-auth"); localStorage.setItem("bm-auth-epoch",AUTH_EPOCH); }catch(e){}
     }
     const {data}=await SB.auth.getSession();
-    USER=(data.session&&data.session.user)||null; AUTH="ready"; if(USER) pullProfile(); render();
+    USER=(data.session&&data.session.user)||null; AUTH="ready"; if(USER){ markAccount(); pullProfile(); } render();
   })().catch(()=>{ AUTH="off"; render(); });
   // Connexion par le lien de l'e-mail : on ferme la fenêtre, on récupère le profil et on nettoie l'adresse
   SB.auth.onAuthStateChange((ev,s)=>{
-    const was=USER; USER=(s&&s.user)||null;
+    const was=USER; USER=(s&&s.user)||null; if(USER) markAccount();
     if(ev==="SIGNED_IN"&&USER&&!was&&!T.acc.busy){
-      if(T.sheet&&T.sheet.v==="account") T.sheet=null;
-      if(location.hash.includes("access_token")) history.replaceState(null,"",location.pathname);
+      const viaLink=location.hash.includes("access_token")||/[?&]code=/.test(location.search);
+      if(viaLink) history.replaceState(null,"",location.pathname);
+      if(viaLink){ T.acc={step:"newpw",email:USER.email||"",pw:"",code:"",busy:false,err:""}; T.sheet={v:"account"}; }
+      else if(T.sheet&&T.sheet.v==="account") T.sheet=null;
       pullProfile().then(()=>{ toast("Vous êtes connecté"); render(); });
     }
   });
@@ -1681,7 +1689,7 @@ function sbInit(){
 window.addEventListener("load",sbInit);
 // À la connexion : on récupère le profil du compte (ou on y envoie celui du téléphone s'il est plus récent)
 // Remet l'app à zéro sur ce téléphone (les données restent dans le compte)
-function resetLocal(){ S=fresh(); S.ext={}; try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){} Object.assign(T,{tab:"decouvrir",stack:[],sheet:null}); T.acc={step:"pw",email:"",pw:"",code:"",busy:false,err:""}; }
+function resetLocal(){ S=fresh(); S.ext={}; try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){} Object.assign(T,{tab:"decouvrir",stack:[],sheet:null}); T.acc={step:firstStep(),email:"",pw:"",code:"",busy:false,err:""}; }
 async function pullProfile(){
   try{
     const {data,error}=await SB.from("profiles").select("data,updated_at").eq("user_id",USER.id).maybeSingle();
@@ -1741,6 +1749,7 @@ function addExt(r){
   const tagged=(r.level||0)>=1||!!r.tagged_at||(r.univ&&r.univ.length>0);
   const f={}; Object.entries(r.f||{}).forEach(([k,v])=>f[k]=v>1?v/10:v);   // notes 0-10 → 0-1
   const b=known||{};
+  if(r.youth) b.youth=true;
   Object.assign(b,{id:r.id,title:cleanTitle(r.title,r.author),author:r.author||"Auteur inconnu",univ:(r.univ&&r.univ.length?r.univ:[]),sub:r.sub||"",themes:r.themes||[],
     year:r.year||null,pages:r.pages||null,f,sum:r.summary||r.sum||"",cover:r.cover_url||r.cover||null,ext:true,tagged,pop:r.popularity??b.pop??null});
   b.genre=b.sub||b.univ[0]||"Livre";
@@ -1824,7 +1833,7 @@ async function loadPool(){ try{
   const u=Object.entries(S.prefs.univ||{}).filter(([,v])=>v===1).map(([k])=>k);
   const filt=u.length?`&univ=ov.${encodeURIComponent("{"+u.map(x=>'"'+x+'"').join(",")+"}")}`:"";
   const sel="id,title,author,year,pages,univ,sub,themes,f,cover_url,level,popularity";
-  const get=async(q,n)=>{ const r=await fetch(`${API}/rest/v1/books?select=${sel}&source=neq.curated&level=gte.1${q}&order=popularity.desc&limit=${n}`,{headers:{apikey:ANON}}); const rows=await r.json(); if(Array.isArray(rows)) rows.forEach(addExt); };
+  const get=async(q,n)=>{ const r=await fetch(`${API}/rest/v1/books?select=${sel}&source=neq.curated&level=gte.1&youth=not.is.true${q}&order=popularity.desc&limit=${n}`,{headers:{apikey:ANON}}); const rows=await r.json(); if(Array.isArray(rows)) rows.forEach(addExt); };
   await Promise.all([get(filt,u.length?2500:1500), get("",800), loadSumOk()]);   // vos univers + les plus lus de tous les univers (pour la découverte)
   render();
 }catch(e){} }
@@ -1840,7 +1849,7 @@ async function loadSumOk(){
     const miss=ids.filter(id=>!BY[id]);
     for(let i=0;i<miss.length;i+=150){
       const q=miss.slice(i,i+150).map(id=>`"${id}"`).join(",");
-      const rows=await fetch(`${API}/rest/v1/books?select=id,title,author,year,pages,univ,sub,themes,f,cover_url,level,popularity&level=gte.1&id=in.(${encodeURIComponent(q)})`,{headers:{apikey:ANON}}).then(r=>r.json());
+      const rows=await fetch(`${API}/rest/v1/books?select=id,title,author,year,pages,univ,sub,themes,f,cover_url,level,popularity&level=gte.1&youth=not.is.true&id=in.(${encodeURIComponent(q)})`,{headers:{apikey:ANON}}).then(r=>r.json());
       if(Array.isArray(rows)) rows.forEach(addExt);
     }
   }catch(e){}
@@ -2017,6 +2026,11 @@ function score(b,p){
   const W=T.mood?{U:.22,N:.25,H:.1,M:.28,D:.1,P:.05}:{U:.3,N:.3,H:.15,M:.1,D:.1,P:.05};
   return {t:W.U*c.U+W.N*c.N+W.H*c.H+W.M*c.M+W.D*c.D+W.P*c.P-pen,c,W};
 }
+// Livres jeunesse (romans enfants et ados) : jamais recommandés à un lecteur adulte, mais toujours trouvables par la recherche
+const YOUTH_AUTH=/roald dahl|jeff kinney|enid blyton|dav pilkey|stine|stilton|hodgson burnett|frank baum|beatrix potter|seuss|lindgren|s[ée]gur|riordan|rowling|snicket|paolini|bottero|fombelle|erin hunter|colfer|morpurgo|julia donaldson|travers|chainani|c\. ?s\. lewis|pullman/i;
+const NEVER=/mein kampf|mon combat/i;
+const isYouth=b=>!!(b.youth||b.sub==="Fantasy jeunesse"||YOUTH_AUTH.test(b.author||""));
+const notReco=b=>isYouth(b)||NEVER.test(b.title||"");
 const rejected=b=>b.univ.some(x=>S.prefs.univ[x]===-1);
 // Livres mis en envie depuis une recommandation pendant cette visite : ils restent affichés, marque-page plein
 const KEPT={};
@@ -2029,7 +2043,7 @@ const recActs=b=>`<span class="rec-acts">${actsBtn(b)}</span>`;
 // Guides pratiques, manuels, livres de droit ou de cours : trouvables par la recherche, jamais recommandés
 const PRACTICAL=/pour les nuls|\bguide (pratique|de |d'|du |des |illustr)|\bmanuel (de |d'|des |du |élémentaire|visuel)|\bdroit (constitutionnel|p[ée]nal|des |du |civil|international|administratif|fiscal)|^droit |tests psychotechniques|exercices de|\batlas\b|dictionnaire|^catalogue|grossesse|allaitement|r[ée]gime (minceur|alimentaire)|recettes|ressources humaines|\bpnl\b|marketing|code de la route|annales|\bcahier/i;
 function candidates(p,opts={}){
-  return BOOKS.filter(b=>!b.future&&!(b.ext&&!b.tagged)&&(!S.lib[b.id]||(KEPT[b.id]&&inWish(b.id)))&&!S.hidden[b.id]&&!(b.ext&&PRACTICAL.test(b.title))&&(!SUMOK.size||hasSum(b))&&(opts.allowRejected||!rejected(b)))
+  return BOOKS.filter(b=>!b.future&&!notReco(b)&&!(b.ext&&!b.tagged)&&(!S.lib[b.id]||(KEPT[b.id]&&inWish(b.id)))&&!S.hidden[b.id]&&!(b.ext&&PRACTICAL.test(b.title))&&(!SUMOK.size||hasSum(b))&&(opts.allowRejected||!rejected(b)))
     // à score presque égal, on mélange livres analysés à la main et livres du catalogue (ordre stable sur la journée)
     .map(b=>({b,r:score(b,p),k:hash(b.id+new Date().toDateString())})).sort((x,y)=>(Math.round(y.r.t*40)-Math.round(x.r.t*40))||(x.k-y.k));
 }
@@ -2064,7 +2078,7 @@ function why(b,p,r=score(b,p)){
 const safe=f=>{ try{ return f(); }catch(e){ console.error(e); return null; } };
 function discovery(p){
   const P=S.prefs;
-  const pool=BOOKS.filter(b=>!b.future&&b.univ&&b.univ.length&&UPH[b.univ[0]]&&!S.lib[b.id]&&!S.hidden[b.id]&&!rejected(b)&&(!SUMOK.size||hasSum(b))&&b.univ.every(u=>P.univ[u]!==1&&(p.LU[u]||0)<.5))
+  const pool=BOOKS.filter(b=>!b.future&&!notReco(b)&&b.univ&&b.univ.length&&UPH[b.univ[0]]&&!S.lib[b.id]&&!S.hidden[b.id]&&!rejected(b)&&(!SUMOK.size||hasSum(b))&&b.univ.every(u=>P.univ[u]!==1&&(p.LU[u]||0)<.5))
     .map(b=>({b,r:score(b,p)})).sort((x,y)=>y.r.c.N-x.r.c.N);
   const x=pool.find(y=>!T.passed.includes(y.b.id))||pool[0]; if(!x) return null;
   const sh=Object.entries(x.b.f||{}).filter(([f,v])=>v>=.6&&FEAT[f]&&!FEAT[f].bad&&p.F[f]&&p.F[f].s>.3).sort((a,b)=>b[1]-a[1]).slice(0,2).map(([f])=>FEAT[f].phr);
@@ -2255,7 +2269,7 @@ function vGate(){
     ${d.length===3?`<div style="display:flex;justify-content:center;align-items:flex-end;gap:12px;padding-top:80px;height:300px">
       <div style="transform:rotate(-5deg) translateY(10px)">${cover(d[0],80,12)}</div><div>${cover(d[1],102,16)}</div><div style="transform:translateY(-12px)">${cover(d[2],88,13)}</div></div>`:""}
     <div class="pad" style="display:flex;flex-direction:column;padding-top:32px;padding-bottom:40px">
-    <h1 style="font:700 30px/36px var(--ui);margin-bottom:12px">Bienvenue sur BookMatch</h1>
+    <h1 style="font:700 30px/36px var(--ui);margin-bottom:12px">${({signup:"Créer votre compte",pw:"Bon retour sur BookMatch",newpw:"Nouveau mot de passe"})[T.acc.step]||"Mot de passe oublié"}</h1>
     <div>${accBody()}</div></div></div></div>`;
 }
 /* ---------- Entrée du prototype ---------- */
@@ -2528,7 +2542,7 @@ function railFor(p,exclude,src,lu){
   const likedU=Object.keys(S.prefs.univ).filter(u=>S.prefs.univ[u]===1);
   // Score : proche du livre, mais aussi des univers choisis à l'accueil et des raisons données
   let _sa=0; const _seen=new Set();
-  const pool=BOOKS.filter(b=>!b.future&&!(b.ext&&!b.tagged)&&!S.lib[b.id]&&!S.hidden[b.id]&&!exclude.includes(b.id)&&!rejected(b)&&!(BC.avoid&&(BC.avoid.has(b.id)||BC.avoid.has(workKey(b))))&&!(b.ext&&PRACTICAL.test(b.title))&&(!SUMOK.size||hasSum(b)))
+  const pool=BOOKS.filter(b=>!b.future&&!notReco(b)&&!(b.ext&&!b.tagged)&&!S.lib[b.id]&&!S.hidden[b.id]&&!exclude.includes(b.id)&&!rejected(b)&&!(BC.avoid&&(BC.avoid.has(b.id)||BC.avoid.has(workKey(b))))&&!(b.ext&&PRACTICAL.test(b.title))&&(!SUMOK.size||hasSum(b)))
     .filter(b=>!/photograph|atlas|journal de route|correspondance|lettres? (à|inédites)|œuvres complètes|intégrale|coloriage|cahier|: a |\bthe\b|\bjourney\b/i.test(b.title))   // pas des livres de lecture
     .map(b=>{ const si=sim(b,s), sameA=b.author===s.author;
       const inU=b.univ.some(u=>likedU.includes(u))||(b.univ.some(u=>s.univ.includes(u))&&!likedU.length);
@@ -3020,20 +3034,35 @@ const prefFormat=b=>{ const f=S.prefs.formats.find(k=>!b||b.ed[k]); return f||"a
 function accBody(){
     const a=T.acc;
     const err=a.err?`<p class="t-foot" style="color:var(--danger);margin-top:8px">${esc(a.err)}</p>`:"";
-    const body=a.step==="pw"
-      ?`<p class="t-body">Saisissez votre e-mail et un mot de passe. Si vous n'avez pas encore de compte, il est créé automatiquement.</p>
+    const body=a.step==="newpw"
+      ?`<p class="t-body">Choisissez un nouveau mot de passe pour <strong>${esc(a.email)}</strong>. Vous l'utiliserez la prochaine fois pour vous connecter.</p>
+        <label class="field" style="margin-top:16px"><input id="accPw" type="password" autocomplete="new-password" placeholder="Nouveau mot de passe" value="${esc(a.pw)}" aria-label="Nouveau mot de passe"></label>
+        ${err}
+        <button class="b b-primary b-block" style="margin-top:16px" data-a="accNewPw" ${a.busy?"disabled":""}>${a.busy?"Enregistrement…":"Enregistrer"}</button>
+        <button class="b b-text b-block" style="margin-top:8px;text-decoration:underline" data-a="closeSheet">Plus tard</button>`
+      :a.step==="signup"
+      ?`<p class="t-body">Créez votre compte pour retrouver votre profil de lecteur, votre bibliothèque et vos envies sur tous vos appareils.</p>
+        <label class="field" style="margin-top:16px"><input id="accEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="Votre adresse e-mail" value="${esc(a.email)}" aria-label="Adresse e-mail"></label>
+        <label class="field" style="margin-top:8px"><input id="accPw" type="password" autocomplete="new-password" placeholder="Mot de passe (6 caractères minimum)" value="${esc(a.pw)}" aria-label="Mot de passe"></label>
+        ${err}
+        <button class="b b-primary b-block" style="margin-top:16px" data-a="accSignup" ${a.busy?"disabled":""}>${a.busy?"Création…":"Créer mon compte"}</button>
+        <button class="b b-text b-block" style="margin-top:8px;text-decoration:underline" data-a="accToLogin">J'ai déjà un compte</button>`
+      :a.step==="pw"
+      ?`<p class="t-body">Saisissez votre e-mail et votre mot de passe.</p>
         <label class="field" style="margin-top:16px"><input id="accEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="Votre adresse e-mail" value="${esc(a.email)}" aria-label="Adresse e-mail"></label>
         <label class="field" style="margin-top:8px"><input id="accPw" type="password" autocomplete="current-password" placeholder="Mot de passe (6 caractères minimum)" value="${esc(a.pw)}" aria-label="Mot de passe"></label>
         ${err}
         <button class="b b-primary b-block" style="margin-top:16px" data-a="accGo" ${a.busy?"disabled":""}>${a.busy?"Connexion…":"Continuer"}</button>
-        <button class="b b-text b-block" style="margin-top:8px;text-decoration:underline" data-a="accForgot">Mot de passe oublié ? Recevoir un code</button>`
+        <button class="b b-text b-block" style="margin-top:8px;text-decoration:underline" data-a="accForgot">Mot de passe oublié ?</button>
+        <button class="b b-text b-block" style="margin-top:4px;text-decoration:underline" data-a="accToSignup">Pas encore de compte ? Créer un compte</button>`
       :a.step==="email"
-      ?`<p class="t-body">Saisissez votre e-mail. Si vous n'avez pas encore de compte, il est créé automatiquement. Pas de mot de passe.</p>
+      ?`<p class="t-body">Saisissez votre e-mail : vous allez recevoir un lien pour vous reconnecter et choisir un nouveau mot de passe.</p>
         <label class="field" style="margin-top:16px"><input id="accEmail" type="email" inputmode="email" autocomplete="email" placeholder="Votre adresse e-mail" value="${esc(a.email)}" aria-label="Adresse e-mail"></label>
         ${a.err?`<p class="t-foot" style="color:var(--danger);margin-top:8px">${esc(a.err)}</p>`:""}
-        <button class="b b-primary b-block" style="margin-top:16px" data-a="accSend" ${a.busy?"disabled":""}>${a.busy?"Envoi…":"Recevoir un code"}</button>
+        <button class="b b-primary b-block" style="margin-top:16px" data-a="accSend" ${a.busy?"disabled":""}>${a.busy?"Envoi…":"Recevoir le lien"}</button>
         <button class="b b-text b-block" style="margin-top:8px;text-decoration:underline" data-a="accPwBack">Se connecter avec un mot de passe</button>`
-      :`<p class="t-body">Saisissez le code à 6 chiffres envoyé à <strong>${esc(a.email)}</strong>, ou touchez le lien dans l'e-mail.</p>
+      :`<p class="t-body">Un e-mail a été envoyé à <strong>${esc(a.email)}</strong>. Touchez le lien « Log In » qu'il contient : l'app s'ouvre et vous demande un nouveau mot de passe.</p>
+        <p class="t-foot" style="margin-top:8px">Si l'e-mail contient un code à 6 chiffres, saisissez-le ici :</p>
         <label class="field" style="margin-top:16px"><input id="accCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" value="${esc(a.code)}" aria-label="Code reçu par e-mail"></label>
         ${a.err?`<p class="t-foot" style="color:var(--danger);margin-top:8px">${esc(a.err)}</p>`:""}
         <button class="b b-primary b-block" style="margin-top:16px" data-a="accVerify" ${a.busy?"disabled":""}>${a.busy?"Vérification…":"Valider"}</button>
@@ -3042,7 +3071,7 @@ function accBody(){
 }
 const SHEETS={
   account(){
-    return `<section class="sheet ${anim()}" role="dialog" aria-modal="true" aria-label="Se connecter">${shead("Se connecter")}<div class="pad" style="padding-bottom:32px">${accBody()}</div></section>`;
+    return `<section class="sheet ${anim()}" role="dialog" aria-modal="true" aria-label="Compte">${shead(T.acc.step==="signup"?"Créer un compte":"Se connecter")}<div class="pad" style="padding-bottom:32px">${accBody()}</div></section>`;
   },
   add(){
     const q=T.addQ||"";
@@ -3141,7 +3170,7 @@ const SHEETS={
   },
   similar(s){
     const b=BY[s.id], p=derive();
-    const list=BOOKS.filter(x=>!x.future&&x.id!==b.id&&!S.lib[x.id]&&!S.hidden[x.id]).map(x=>({x,s:sim(x,b)})).sort((a,c)=>c.s-a.s).slice(0,6);
+    const list=BOOKS.filter(x=>!x.future&&!notReco(x)&&x.id!==b.id&&!S.lib[x.id]&&!S.hidden[x.id]).map(x=>({x,s:sim(x,b)})).sort((a,c)=>c.s-a.s).slice(0,6);
     const shared=Object.entries(b.f).filter(([f,v])=>v>=.7&&!FEAT[f].bad).slice(0,2).map(([f])=>FEAT[f].phr);
     return `<section class="sheet full ${anim()}" role="dialog" aria-modal="true" aria-label="Livres similaires">${shead("Similaires",`<button class="b b-text" data-a="closeSheet">Fermer</button>`)}
       <div class="sheet-body"><p class="t-sub muted" style="margin-bottom:8px">Proches de « ${esc(b.title)} »${shared.length?` : ${join(shared)}`:""}.</p>
@@ -3152,7 +3181,7 @@ const SHEETS={
     if(!s.u) return `<section class="sheet full ${anim()}" role="dialog" aria-modal="true" aria-label="Explorer un univers">${shead("Explorer",`<button class="b b-text" data-a="closeSheet">Fermer</button>`)}
       <div class="sheet-body"><p class="t-sub muted" style="margin-bottom:12px">Choisissez un univers, même loin de vos habitudes. BookMatch y cherchera ce qui vous correspond.</p>
       <div class="group">${UNIV.map(([u])=>{const n=BOOKS.filter(b=>!b.future&&b.univ.includes(u)&&!S.lib[b.id]).length; const st=S.prefs.univ[u]===1?"Vos univers":S.prefs.univ[u]===-1?"Écarté":"";return `<button class="row" data-a="explore" data-u="${esc(u)}"><span>${esc(u)}</span><span class="r">${st?`<span class="t-foot">${st}</span>`:""}${n}${ico("chev","chev")}</span></button>`}).join("")}</div><div style="height:24px"></div></div></section>`;
-    const list=BOOKS.filter(b=>!b.future&&b.univ.includes(s.u)&&!S.lib[b.id]).map(b=>({b,r:score(b,p)})).sort((a,c)=>c.r.c.N-a.r.c.N);
+    const list=BOOKS.filter(b=>!b.future&&!notReco(b)&&b.univ.includes(s.u)&&!S.lib[b.id]).map(b=>({b,r:score(b,p)})).sort((a,c)=>c.r.c.N-a.r.c.N);
     return `<section class="sheet full ${anim()}" role="dialog" aria-modal="true" aria-label="${esc(s.u)}">${shead(esc(s.u),`<button class="b b-text" data-a="explore">Univers</button>`,`<button class="b b-text" data-a="closeSheet">Fermer</button>`)}
       <div class="sheet-body"><p class="t-sub muted" style="margin-bottom:8px">Classés selon vos préférences d'écriture.</p>
       ${list.length?list.map(x=>bkRow(x.b,null,esc(x.b.genre)+" · "+compatLabel(x.r.t))).join(""):`<div class="empty"><p class="t-head">Vous avez déjà tout lu ici</p></div>`}
@@ -3223,11 +3252,11 @@ function assist(q,last){
   else if(last&&n.includes("autre chose")){ pool=last.pool.filter(b=>!last.books.includes(b.id)); intent=last.intent; intro="D'autres pistes dans la même direction."; }
   else if(mentioned||/meme esprit|comme |similaire/.test(n)){ intent="similaire";
     const ref=mentioned||BY[Object.entries(S.lib).find(([,e])=>e.feeling==="coeur")?.[0]||"vargas-pars"];
-    pool=BOOKS.filter(b=>!b.future&&!S.lib[b.id]&&b.id!==ref.id).sort((a,b)=>sim(b,ref)-sim(a,ref));
+    pool=BOOKS.filter(b=>!b.future&&!notReco(b)&&!S.lib[b.id]&&b.id!==ref.id).sort((a,b)=>sim(b,ref)-sim(a,ref));
     intro=`Dans l'esprit de ${ref.author} : ${join(Object.entries(ref.f).filter(([k,v])=>v>=.7&&!FEAT[k].bad).slice(0,2).map(([k])=>FEAT[k].phr))}.`; }
   else { const hit=INTENTS.find(([,re])=>re.test(n));
     if(hit){ intent=hit[0]; const m=hit[0];
-      pool=BOOKS.filter(b=>!b.future&&!(b.ext&&!b.tagged)&&!S.lib[b.id]&&!S.hidden[b.id]&&(m==="decouverte"||!rejected(b))).map(b=>({b,s:moodScore(b,m)*.6+score(b,p).t*.4})).sort((a,c)=>c.s-a.s).map(x=>x.b);
+      pool=BOOKS.filter(b=>!b.future&&!notReco(b)&&!(b.ext&&!b.tagged)&&!S.lib[b.id]&&!S.hidden[b.id]&&(m==="decouverte"||!rejected(b))).map(b=>({b,s:moodScore(b,m)*.6+score(b,p).t*.4})).sort((a,c)=>c.s-a.s).map(x=>x.b);
       if(m==="suspense"&&/violent/.test(n)) pool=pool.filter(b=>(b.f.vi||0)<.5);
       if(/cosy/.test(n)) pool=pool.filter(b=>b.sub==="Cosy mystery").concat(pool.filter(b=>b.sub!=="Cosy mystery"));
       if(m==="decouverte") pool=pool.filter(b=>b.univ.every(u=>S.prefs.univ[u]!==1));
@@ -3275,7 +3304,7 @@ function smartResults(q){
   const authors=[...new Set(BOOKS.filter(b=>norm(b.author).includes(n)).map(b=>b.author))].slice(0,3);
   let html="";
   if(n.length>=3){ const it=smartInterpret(q), p=derive(); let ids=[], text="";
-    if(it.tags.length){ ids=BOOKS.filter(b=>!b.future&&!S.lib[b.id]&&it.filters.every(f=>f(b))).map(b=>({b,s:score(b,p).t})).sort((a,c)=>c.s-a.s).slice(0,3).map(x=>x.b.id);
+    if(it.tags.length){ ids=BOOKS.filter(b=>!b.future&&!notReco(b)&&!S.lib[b.id]&&it.filters.every(f=>f(b))).map(b=>({b,s:score(b,p).t})).sort((a,c)=>c.s-a.s).slice(0,3).map(x=>x.b.id);
       text=ids.length?"Voici les livres qui répondent à ces critères, classés selon votre profil.":"Aucun livre du catalogue de démo ne répond à tous ces critères."; }
     else { const r=assist(q,null); ids=r.books||[]; text=r.text; }
     if(ids.length||it.tags.length) html+=`<div class="ai" style="margin-top:20px">${AIMARK("BookMatch a compris")}
@@ -3298,7 +3327,7 @@ function smartMatches(q){
   remoteIds(q).map(id=>BY[id]).filter(b=>b&&!rows.some(r=>r.id===b.id)).slice(0,4).forEach(b=>rows.push({k:"book",id:b.id,label:b.title,sub:b.author}));
   let ai=null;
   if(n.length>=3){ const it=smartInterpret(q), p=derive();
-    if(it.tags.length){ const ids=BOOKS.filter(b=>!b.future&&!(b.ext&&!b.tagged)&&!S.lib[b.id]&&it.filters.every(f=>f(b))).map(b=>({b,s:score(b,p).t})).sort((x,y)=>y.s-x.s).slice(0,8).map(x=>x.b.id);
+    if(it.tags.length){ const ids=BOOKS.filter(b=>!b.future&&!notReco(b)&&!(b.ext&&!b.tagged)&&!S.lib[b.id]&&it.filters.every(f=>f(b))).map(b=>({b,s:score(b,p).t})).sort((x,y)=>y.s-x.s).slice(0,8).map(x=>x.b.id);
       if(ids.length) ai={label:it.tags.join(" · "),ids}; }
     else if(authors.length){ const r=assist("comme "+authors[0],null); if(r.books&&r.books.length) ai={label:"Dans l'esprit de "+authors[0],ids:r.pool?r.pool.slice(0,8).map(b=>b.id):r.books}; } }
   return {ai,rows:rows.slice(0,ai?5:6)};
@@ -3427,14 +3456,14 @@ function learnedSentence(b,diff,feeling){
 }
 function syncDraft(){ const c=document.getElementById("comment"); if(c&&T.draft) T.draft.comment=c.value; const p=document.getElementById("pageIn"); if(p&&T.draft) T.draft.page=p.value; }
 const A={
-  accOpen(){ sbInit(); T.acc={step:"pw",email:T.acc.email||"",pw:"",code:"",busy:false,err:""}; T.sheet={v:"account"}; T.anim="sheet"; render(); },
+  accOpen(){ sbInit(); T.acc={step:firstStep(),email:T.acc.email||"",pw:"",code:"",busy:false,err:""}; T.sheet={v:"account"}; T.anim="sheet"; render(); },
   async accSend(){
     const email=(T.acc.email||"").trim();
     if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ T.acc.err="Cette adresse e-mail ne semble pas valide."; render(); return; }
     if(!SB){ T.acc.err="Connexion impossible pour l'instant. Vérifiez votre réseau."; render(); return; }
     Object.assign(T.acc,{busy:true,err:""}); render();
     const {error}=await SB.auth.signInWithOtp({email,options:{shouldCreateUser:true,emailRedirectTo:location.origin+location.pathname}});
-    Object.assign(T.acc,error?{busy:false,err:/rate|limit/i.test(error.message)?"Trop de demandes. Réessayez dans quelques minutes.":"L'envoi a échoué. Réessayez."}:{busy:false,step:"code",code:""}); render();
+    Object.assign(T.acc,error?{busy:false,err:/rate|limit/i.test(error.message)?"Trop de demandes d'e-mails pour le moment. Réessayez dans une heure.":"L'envoi a échoué. Réessayez."}:{busy:false,step:"code",code:""}); render();
   },
   async accVerify(){
     const token=(T.acc.code||"").replace(/\D/g,"");
@@ -3442,7 +3471,7 @@ const A={
     Object.assign(T.acc,{busy:true,err:""}); render();
     const {data,error}=await SB.auth.verifyOtp({email:T.acc.email.trim(),token,type:"email"});
     if(error){ Object.assign(T.acc,{busy:false,err:"Code incorrect ou expiré."}); render(); return; }
-    USER=data.user; T.acc.busy=false; T.sheet=null; await pullProfile(); render(); toast("Profil sauvegardé");
+    USER=data.user; Object.assign(T.acc,{busy:false,step:"newpw",pw:"",err:""}); await pullProfile(); render(); toast("Vous êtes connecté");
   },
   // Suppression définitive du compte et de son profil (fonction sécurisée côté Supabase)
   async delAccount(){
@@ -3472,6 +3501,37 @@ const A={
       USER=r.data.user; return done("Votre compte est créé");
     }catch(e){ Object.assign(a,{busy:false,err:"La connexion a échoué. Réessayez."}); render(); }
   },
+  async accNewPw(){
+    const pw=T.acc.pw||"";
+    if(pw.length<6){ T.acc.err="Le mot de passe doit faire au moins 6 caractères."; render(); return; }
+    Object.assign(T.acc,{busy:true,err:""}); render();
+    const {error}=await SB.auth.updateUser({password:pw});
+    if(error){ Object.assign(T.acc,{busy:false,err:/different|same/i.test(error.message)?"Choisissez un mot de passe différent de l'ancien.":"L'enregistrement a échoué. Réessayez."}); render(); return; }
+    Object.assign(T.acc,{busy:false,pw:"",step:"pw"}); T.sheet=null; render(); toast("Nouveau mot de passe enregistré");
+  },
+  // Création de compte : e-mail + mot de passe, sans e-mail de confirmation
+  async accSignup(){
+    const a=T.acc, email=(a.email||"").trim().toLowerCase(), pw=a.pw||"";
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ a.err="Cette adresse e-mail ne semble pas valide."; render(); return; }
+    if(pw.length<6){ a.err="Le mot de passe doit faire au moins 6 caractères."; render(); return; }
+    if(!SB){ a.err="Connexion impossible pour l'instant. Vérifiez votre réseau."; render(); return; }
+    Object.assign(a,{busy:true,err:""}); render();
+    try{
+      const res=await fetch(API+"/functions/v1/account-create",{method:"POST",headers:{"Content-Type":"application/json",apikey:ANON},body:JSON.stringify({email,password:pw})});
+      if(res.status===409){
+        // Le compte existe déjà : si c'est le bon mot de passe on connecte, sinon on bascule vers « Se connecter »
+        const r=await SB.auth.signInWithPassword({email,password:pw});
+        if(!r.error){ USER=r.data.user; markAccount(); a.busy=false; a.pw=""; T.sheet=null; await pullProfile(); toast("Vous êtes connecté"); render(); return; }
+        Object.assign(a,{busy:false,step:"pw",pw:"",err:"Un compte existe déjà avec cette adresse. Connectez-vous."}); render(); return;
+      }
+      if(!res.ok) throw 0;
+      const r=await SB.auth.signInWithPassword({email,password:pw});
+      if(r.error) throw 0;
+      USER=r.data.user; markAccount(); a.busy=false; a.pw=""; T.sheet=null; await pullProfile(); toast("Votre compte est créé"); render();
+    }catch(e){ Object.assign(a,{busy:false,err:"La création du compte a échoué. Réessayez."}); render(); }
+  },
+  accToLogin(){ Object.assign(T.acc,{step:"pw",pw:"",err:""}); render(); },
+  accToSignup(){ Object.assign(T.acc,{step:"signup",pw:"",err:""}); render(); },
   accForgot(){ Object.assign(T.acc,{step:"email",code:"",err:""}); render(); },
   accPwBack(){ Object.assign(T.acc,{step:"pw",err:""}); render(); },
   accBack(){ Object.assign(T.acc,{step:"email",code:"",err:""}); render(); },
@@ -3667,7 +3727,9 @@ document.addEventListener("focusin",e=>{ if(e.target.id==="smartQ") sqRefresh();
 document.addEventListener("focusout",e=>{ if(e.target.id==="smartQ") setTimeout(()=>{ if(document.activeElement!==document.getElementById("smartQ")){ const d=document.getElementById("smartDrop"); if(d){ d.innerHTML=""; d.classList.remove("open"); } } },160); });
 // Entrée : applique la première suggestion
 document.addEventListener("keydown",e=>{ if(e.target.id==="smartQ"&&e.key==="Enter"){ e.preventDefault(); A.sqSearch(); } });
-document.addEventListener("keydown",e=>{ if((e.target.id==="accPw"||e.target.id==="accEmail")&&e.key==="Enter"&&T.acc.step==="pw"){ e.preventDefault(); A.accGo(); } });
+document.addEventListener("keydown",e=>{ if((e.target.id==="accPw"||e.target.id==="accEmail")&&e.key==="Enter"&&T.acc.step==="pw"){ e.preventDefault(); A.accGo(); }
+  if((e.target.id==="accPw"||e.target.id==="accEmail")&&e.key==="Enter"&&T.acc.step==="signup"){ e.preventDefault(); A.accSignup(); }
+  if(e.target.id==="accPw"&&e.key==="Enter"&&T.acc.step==="newpw"){ e.preventDefault(); A.accNewPw(); } });
 document.addEventListener("input",e=>{
   if(e.target.id==="onbSearch"){ T.onbQ=e.target.value; const q=T.onbQ; document.getElementById("onbResults").innerHTML=onbResults(q); remoteSearch(q,()=>{ const el=document.getElementById("onbResults"); if(el&&T.onbQ===q) el.innerHTML=onbResults(q); }); }
   if(e.target.id==="smartQ"){ T.sq=e.target.value; const q=T.sq; clearTimeout(window._sqT); window._sqT=setTimeout(sqRefresh,120); remoteSearch(q,()=>{ if(T.sq===q) sqRefresh(); }); }
