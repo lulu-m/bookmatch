@@ -1717,7 +1717,7 @@ const API="https://tmdbgqvuzngognqixvtx.supabase.co", ANON="sb_publishable_67qHR
 S.ext=S.ext||{};                       // fiches des livres venus du catalogue (pour les retrouver hors ligne)
 const REMOTE={};                       // résultats de recherche déjà reçus : requête → liste d'identifiants
 // Verdict mémorisé par couverture distante : 1 = vraie image, 0 = image vide (Google renvoie parfois une page toute blanche)
-const CV_OK=(()=>{ try{ return JSON.parse(localStorage.getItem("bm-cvok")||"{}"); }catch(e){ return {}; } })();
+const CV_OK=(()=>{ try{ return JSON.parse(localStorage.getItem("bm-cvok2")||"{}"); }catch(e){ return {}; } })();
 const RM_BAD=new Set(Object.keys(CV_OK).filter(k=>CV_OK[k]===0));                // couvertures distantes floues ou absentes (on garde la couverture générée)
 // Transforme une fiche du catalogue en livre utilisable par l'app
 // Titre propre : le titre principal seulement, comme en librairie
@@ -2161,13 +2161,20 @@ function coverClassic(b,w){
 // ===== Couvertures rapides =====
 const coverSrc=(id,w)=>`covers/${id}.jpg`;
 const IMG_OK=new Set();   // images déjà chargées dans cette session
-// Image vide : plus de 99 % de pixels presque blancs (aucun titre, aucun filet)
+// Image vide ou fausse couverture :
+// - page toute blanche (plus de 99 % de pixels presque blancs)
+// - image « image not available » de Google : uniquement du gris (aucune couleur) et surtout du blanc
 function isBlank(im){ const c=document.createElement("canvas"); c.width=24; c.height=36; const x=c.getContext("2d",{willReadFrequently:true});
-  x.drawImage(im,0,0,24,36); const d=x.getImageData(0,0,24,36).data; let w=0;
-  for(let i=0;i<d.length;i+=4) if(Math.min(d[i],d[i+1],d[i+2])>242) w++;
-  return w/(d.length/4)>.99; }
+  x.drawImage(im,0,0,24,36); const d=x.getImageData(0,0,24,36).data; let w=0, sat=0;
+  for(let i=0;i<d.length;i+=4){
+    const mn=Math.min(d[i],d[i+1],d[i+2]), mx=Math.max(d[i],d[i+1],d[i+2]);
+    if(mn>242) w++;                 // pixel presque blanc
+    if(mx-mn>sat) sat=mx-mn;        // couleur la plus vive de l'image
+  }
+  const white=w/(d.length/4);
+  return white>.99 || (sat<16 && white>.6); }
 // Couverture vide détectée : on l'oublie partout et on affiche la couverture générée à la place
-function markBlank(url){ CV_OK[url]=0; RM_BAD.add(url); try{ localStorage.setItem("bm-cvok",JSON.stringify(CV_OK)); }catch(e){}
+function markBlank(url){ CV_OK[url]=0; RM_BAD.add(url); try{ localStorage.setItem("bm-cvok2",JSON.stringify(CV_OK)); }catch(e){}
   document.querySelectorAll("img.rm-cover").forEach(im=>{ if(im.getAttribute("src")===url) im.remove(); });
   // Les fonds teintés de ce livre sont recalculés avec la couleur de la couverture générée
   document.querySelectorAll("[data-tint],[data-tintbg]").forEach(el=>{ const id=el.dataset.tint||el.dataset.tintbg; if(BY[id]&&BY[id].cover===url){ delete TINT[id]; delete el.dataset.done; } });
@@ -2176,7 +2183,7 @@ function markBlank(url){ CV_OK[url]=0; RM_BAD.add(url); try{ localStorage.setIte
 function probeCover(url,cb){ if(url in CV_OK) return cb(CV_OK[url]===1);
   const im=new Image(); im.crossOrigin="anonymous"; im.referrerPolicy="no-referrer";
   im.onload=()=>{ let ok=true; try{ ok=!isBlank(im); }catch(e){}
-    if(ok){ CV_OK[url]=1; try{ localStorage.setItem("bm-cvok",JSON.stringify(CV_OK)); }catch(e){} } else markBlank(url); cb(ok); };
+    if(ok){ CV_OK[url]=1; try{ localStorage.setItem("bm-cvok2",JSON.stringify(CV_OK)); }catch(e){} } else markBlank(url); cb(ok); };
   im.onerror=()=>cb(true);   // sonde indisponible : on garde l'image
   im.src="https://wsrv.nl/?w=48&output=jpg&url="+encodeURIComponent(url); }
 // Quand une image a fini de charger : on la mémorise et on la fait apparaître en fondu
