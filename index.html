@@ -1751,7 +1751,7 @@ function addExt(r){
   const b=known||{};
   if(r.youth) b.youth=true;
   Object.assign(b,{id:r.id,title:cleanTitle(r.title,r.author),author:r.author||"Auteur inconnu",univ:(r.univ&&r.univ.length?r.univ:[]),sub:r.sub||"",themes:r.themes||[],
-    year:r.year||null,pages:r.pages||null,f,sum:r.summary||r.sum||"",cover:r.cover_url||r.cover||null,ext:true,tagged,pop:r.popularity??b.pop??null});
+    year:r.year||null,pages:r.pages||null,f,sum:r.summary||r.sum||"",cover:r.cover_url||r.cover||null,ext:true,tagged,pop:r.popularity??b.pop??null,lang:r.lang||b.lang||null});
   b.genre=b.sub||b.univ[0]||"Livre";
   b.ed=b.ed||{gf:{price:0,avail:true},poche:{price:0,avail:true},ebook:{price:0,avail:true},audio:{price:0,avail:false}};
   if(!known){ BOOKS.push(b); BY[b.id]=b; }
@@ -1815,7 +1815,7 @@ async function loadSummary(b,quiet){
   }catch(e){}
   done();
 }
-function keepExt(id){ const b=BY[id]; if(b&&b.ext&&!S.ext[id]) S.ext[id]={id:b.id,title:b.title,author:b.author,univ:b.univ,sub:b.sub,themes:b.themes,year:b.year,pages:b.pages,summary:b.sum,cover_url:b.cover,f:Object.fromEntries(Object.entries(b.f).map(([k,v])=>[k,Math.round(v*10)])),tagged_at:b.tagged?"1":null}; }
+function keepExt(id){ const b=BY[id]; if(b&&b.ext&&!S.ext[id]) S.ext[id]={id:b.id,title:b.title,author:b.author,univ:b.univ,sub:b.sub,themes:b.themes,year:b.year,pages:b.pages,summary:b.sum,cover_url:b.cover,lang:b.lang,f:Object.fromEntries(Object.entries(b.f).map(([k,v])=>[k,Math.round(v*10)])),tagged_at:b.tagged?"1":null}; }
 Object.values(S.ext).forEach(addExt);
 // Recherche dans tout le catalogue (avec délai pour ne pas interroger à chaque lettre)
 let _rq=null;
@@ -1832,7 +1832,7 @@ const remoteIds=q=>REMOTE[norm((q||"").trim())]||[];
 async function loadPool(){ try{
   const u=Object.entries(S.prefs.univ||{}).filter(([,v])=>v===1).map(([k])=>k);
   const filt=u.length?`&univ=ov.${encodeURIComponent("{"+u.map(x=>'"'+x+'"').join(",")+"}")}`:"";
-  const sel="id,title,author,year,pages,univ,sub,themes,f,cover_url,level,popularity";
+  const sel="id,title,author,year,pages,univ,sub,themes,f,cover_url,level,popularity,lang";
   const get=async(q,n)=>{ const r=await fetch(`${API}/rest/v1/books?select=${sel}&source=neq.curated&level=gte.1&youth=not.is.true${q}&order=popularity.desc&limit=${n}`,{headers:{apikey:ANON}}); const rows=await r.json(); if(Array.isArray(rows)) rows.forEach(addExt); };
   await Promise.all([get(filt,u.length?2500:1500), get("",800), loadSumOk()]);   // vos univers + les plus lus de tous les univers (pour la découverte)
   render();
@@ -1849,7 +1849,7 @@ async function loadSumOk(){
     const miss=ids.filter(id=>!BY[id]);
     for(let i=0;i<miss.length;i+=150){
       const q=miss.slice(i,i+150).map(id=>`"${id}"`).join(",");
-      const rows=await fetch(`${API}/rest/v1/books?select=id,title,author,year,pages,univ,sub,themes,f,cover_url,level,popularity&level=gte.1&youth=not.is.true&id=in.(${encodeURIComponent(q)})`,{headers:{apikey:ANON}}).then(r=>r.json());
+      const rows=await fetch(`${API}/rest/v1/books?select=id,title,author,year,pages,univ,sub,themes,f,cover_url,level,popularity,lang&level=gte.1&youth=not.is.true&id=in.(${encodeURIComponent(q)})`,{headers:{apikey:ANON}}).then(r=>r.json());
       if(Array.isArray(rows)) rows.forEach(addExt);
     }
   }catch(e){}
@@ -2022,7 +2022,7 @@ function score(b,p){
   if(P.habits.seance==="15") d+=((b.f.fl||0)+(b.f.ry||0))*.2;
   c.D=clamp(d,-1,1);
   c.P=P.formats.length?(P.formats.some(f=>b.ed[f]&&b.ed[f].avail)?1:-.5):0;
-  const pen=Math.min(.3,(S.skips[b.id]||0)*.12)-Math.min(.06,(S.viewed[b.id]||0)*.02);
+  const pen=Math.min(.3,(S.skips[b.id]||0)*.12)-Math.min(.06,(S.viewed[b.id]||0)*.02)+shownPen(b.id);
   const W=T.mood?{U:.22,N:.25,H:.1,M:.28,D:.1,P:.05}:{U:.3,N:.3,H:.15,M:.1,D:.1,P:.05};
   return {t:W.U*c.U+W.N*c.N+W.H*c.H+W.M*c.M+W.D*c.D+W.P*c.P-pen,c,W};
 }
@@ -2030,7 +2030,10 @@ function score(b,p){
 const YOUTH_AUTH=/roald dahl|jeff kinney|enid blyton|dav pilkey|stine|stilton|hodgson burnett|frank baum|beatrix potter|seuss|lindgren|s[ée]gur|riordan|rowling|snicket|paolini|bottero|fombelle|erin hunter|colfer|morpurgo|julia donaldson|travers|chainani|c\. ?s\. lewis|pullman/i;
 const NEVER=/mein kampf|mon combat/i;
 const isYouth=b=>!!(b.youth||b.sub==="Fantasy jeunesse"||YOUTH_AUTH.test(b.author||""));
-const notReco=b=>isYouth(b)||NEVER.test(b.title||"");
+// Langue : un livre du catalogue dans une autre langue que le français (espagnol, anglais, allemand…) n'est jamais recommandé
+// (il reste trouvable par la recherche)
+const foreign=b=>!!(b.lang&&!/^fr/i.test(b.lang));
+const notReco=b=>isYouth(b)||foreign(b)||NEVER.test(b.title||"");
 const rejected=b=>b.univ.some(x=>S.prefs.univ[x]===-1);
 // (Ancien réglage) Livres mis en envie pendant la visite. Ils ne restent plus affichés :
 // un livre ajouté aux envies disparaît des recommandations (« Annuler » le fait revenir).
@@ -2043,6 +2046,20 @@ const actsBtn=b=>`<button class="rec-mark rec-dot3" data-a="recActs" data-id="${
 const recActs=b=>`<span class="rec-acts">${actsBtn(b)}</span>`;
 // Guides pratiques, manuels, livres de droit ou de cours : trouvables par la recherche, jamais recommandés
 const PRACTICAL=/pour les nuls|\bguide (pratique|de |d'|du |des |illustr)|\bmanuel (de |d'|des |du |élémentaire|visuel)|\bdroit (constitutionnel|p[ée]nal|des |du |civil|international|administratif|fiscal)|^droit |tests psychotechniques|exercices de|\batlas\b|dictionnaire|^catalogue|grossesse|allaitement|r[ée]gime (minceur|alimentaire)|recettes|ressources humaines|\bpnl\b|marketing|code de la route|annales|\bcahier/i;
+// ===== Rotation des recommandations =====
+// Chaque ouverture de l'app où un livre apparaît dans « Recommandé pour vous » compte pour 1 affichage.
+// Après 3 affichages sans que le lecteur l'ouvre ni le classe, il recule un peu plus à chaque visite
+// pour laisser la place aux suivants. Après 10 affichages, son compteur repart à zéro : il peut revenir.
+let SHOWN0={}, SHOWN_OF=null;                 // compteurs figés au début de la visite (la liste ne bouge pas pendant la visite)
+const COUNTED=new Set();                       // livres déjà comptés pendant cette visite
+const ROT_START=3, ROT_RESET=10;
+// Si le profil change (connexion, autre compte), on reprend ses propres compteurs
+function rotSync(){ if(SHOWN_OF!==S){ S.shown=S.shown||{}; SHOWN0=Object.assign({},S.shown); SHOWN_OF=S; COUNTED.clear(); } }
+function shownPen(id){ rotSync(); const n=SHOWN0[id]||0; return n>=ROT_START?Math.min(.4,(n-ROT_START+1)*.1):0; }
+function countShown(ids){ rotSync(); let ch=false;
+  ids.forEach(id=>{ if(COUNTED.has(id)) return; COUNTED.add(id);
+    S.shown[id]=(S.shown[id]||0)+1; if(S.shown[id]>=ROT_RESET) S.shown[id]=0; ch=true; });
+  if(ch) save(); }
 function candidates(p,opts={}){
   return BOOKS.filter(b=>!b.future&&!notReco(b)&&!(b.ext&&!b.tagged)&&!S.lib[b.id]&&!S.hidden[b.id]&&!(b.ext&&PRACTICAL.test(b.title))&&(!SUMOK.size||hasSum(b))&&(opts.allowRejected||!rejected(b)))
     // à score presque égal, on mélange livres analysés à la main et livres du catalogue (ordre stable sur la journée)
@@ -2709,6 +2726,7 @@ function vDiscover(){
   if(hero&&!S.history.find(x=>x.id===hero.b.id)){ S.history.unshift({id:hero.b.id,action:"Proposé",date:today()}); save(); }
   const w=hero?why(hero.b,p,hero.r):null; const disc=safe(()=>discovery(p)); const comp=safe(completion);
   const top=list.filter(x=>!x.b.future).slice(0,5); const cards=list.filter(x=>!x.b.future).slice(0,10);
+  countShown(cards.map(x=>x.b.id));
   preloadCovers(cards.map(x=>x.b.id),true); preloadCovers(list.slice(0,60).map(x=>x.b.id),false); const nRead=Object.values(S.lib).filter(e=>e.status==="lu"||e.feeling).length;
   const bc=safe(()=>becauseRail(p,top.map(x=>x.b.id)));
   const otherU=UNIV.map(([u])=>u).filter(u=>S.prefs.univ[u]!==1&&(p.LU[u]||0)<.5);
@@ -3591,7 +3609,7 @@ const A={
     const sc=phone.querySelector(".scroll"); if(sc) sc.scrollTop=0;
     if(d.to){ const t=phone.querySelector("#"+d.to); if(t) setTimeout(()=>t.scrollIntoView({behavior:"smooth",block:"start"}),60); } },
   tab(d){ if(d.t==="decouvrir"&&_onDisc) newVisit(); T.tab=d.t; T.stack=[]; T.sheet=null; render(); const sc=phone.querySelector(".scroll"); if(sc) sc.scrollTop=0; },
-  open(d){ T.sheet=null; S.viewed[d.id]=(S.viewed[d.id]||0)+1; save(); push("fiche",{id:d.id}); },
+  open(d){ T.sheet=null; S.viewed[d.id]=(S.viewed[d.id]||0)+1; if(S.shown) S.shown[d.id]=0; save(); push("fiche",{id:d.id}); },
   pop(){ pop(); }, closeSheet(){ closeSheet(); },
   // Découvrir
   refresh(){ const p=derive(); const {list}=heroPick(p); list.slice(0,9).forEach(x=>{ if(!T.passed.includes(x.b.id)) T.passed.push(x.b.id); }); T.seed++;
