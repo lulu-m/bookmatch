@@ -1008,6 +1008,12 @@ html,body{font-family:var(--ui)}
 /* Fiche livre : barre du haut transparente au-dessus du fond teinté, floutée quand on fait défiler */
 #phone .fiche-nav{position:absolute;top:0;left:0;right:0;z-index:5;background:transparent;transition:background .2s,box-shadow .2s;-webkit-backdrop-filter:none;backdrop-filter:none}
 #phone .fiche-nav.scrolled{background:rgba(255,255,255,.86);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);box-shadow:0 .5px 0 rgba(0,0,0,.12)}
+
+/* ---------- Appuis fiables sur iPhone ---------- */
+/* Barre de boutons d'une fiche : au premier plan, sur son propre calque d'affichage */
+#phone .fiche-cta{z-index:8;transform:translateZ(0);-webkit-transform:translateZ(0)}
+/* Barre d'onglets sous une page ouverte : invisible pour le toucher */
+#phone .dock.dock-off{pointer-events:none;visibility:hidden}
 </style>
 <link rel="preload" as="image" href="sprites/s0.jpg"><link rel="preload" as="image" href="sprites/s1.jpg">
 </head>
@@ -2269,6 +2275,9 @@ function render(){
   else {
     let tv; try{ tv=vTab(); }catch(err){ console.error(err); tv=`<div class="scroll" data-scroll="err"><div class="pad top"><div class="empty"><p class="t-head">Cette page n'a pas pu s'afficher</p><p class="t-sub muted">${esc(String(err&&err.message||err))}</p><button class="b b-ghost" data-a="tab" data-t="biblio">Aller à la Bibliothèque</button></div></div></div>`; }
     h=`<div class="layer">${tv}</div><div class="fadebar"></div>${dock()}`;
+    // Une page ouverte par-dessus (fiche livre…) : la barre d'onglets du dessous ne doit plus capter les appuis.
+    // Sur iPhone, son effet de flou peut la faire passer « au-dessus » pour le toucher, même si elle est cachée à l'œil.
+    if(T.stack.length) h=h.replace('<div class="dock"','<div class="dock dock-off" inert aria-hidden="true"');
     T.stack.forEach((s,i)=>{ const top=i===T.stack.length-1; h+=`<div class="layer pushed ${top&&T.anim==="push"?"push-enter":""}">${VIEWS[s.v](s)}</div>`; });
   }
   if(T.sheet&&!gate) h+=`<div class="scrim ${T.anim==="sheet"?"fade-enter":""}" data-a="closeSheet"></div>`+SHEETS[T.sheet.v](T.sheet);
@@ -2989,7 +2998,7 @@ const VIEWS={
           return `<p class="t-body" style="white-space:pre-line">${esc(cut?t.slice(0,650).replace(/\s+\S*$/,"")+"…":t)}</p>${cut?`<button class="b b-text" data-a="sumMore" data-id="${b.id}" style="align-self:flex-start;padding:0;min-height:44px">Lire la suite</button>`:""}${!b.long&&b._sq===1?`<p class="t-foot muted">Recherche d'un résumé plus complet…</p>`:""}`; })()}${b.sumSrc==="wikipedia"?`<p class="t-foot muted" style="font-size:12px">Source : <a href="${esc(b.sumUrl||"https://fr.wikipedia.org/wiki/"+encodeURIComponent(b.title))}" target="_blank" rel="noopener" style="color:inherit">Wikipédia</a>, licence CC BY-SA.</p>`:b.sumSrc==="google"?`<p class="t-foot muted" style="font-size:12px">Source : Google Books (présentation de l'éditeur).</p>`:""}<div class="tags" style="margin-top:4px">${b.themes.map(t=>`<span class="t-foot muted" style="padding:4px 8px;border:1px solid var(--hairline);border-radius:10px">${esc(t)}</span>`).join("")}</div></section>
         <div class="group"><button class="row" data-a="editions" data-id="${b.id}"><span>Où l'acheter</span><span class="r">${b.future?"À paraître":"Libraires et sites"}${ico("chev","chev")}</span></button></div>
       </div><div style="height:130px"></div></div>
-    <div style="position:absolute;left:0;right:0;bottom:0;padding:12px 20px 32px;background:var(--paper);border-top:.5px solid var(--hairline);display:flex;gap:8px">${actions}</div>`;
+    <div class="fiche-cta" style="position:absolute;left:0;right:0;bottom:0;padding:12px 20px max(32px,calc(12px + env(safe-area-inset-bottom,0px)));background:var(--paper);border-top:.5px solid var(--hairline);display:flex;gap:8px">${actions}</div>`;
   },
   editions(s){
     const b=BY[s.id], f=s.fmt, ed=b.ed[f];
