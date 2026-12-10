@@ -1801,6 +1801,16 @@ function pushProfile(now){
    livres trouvés gardés en mémoire, livres notés par l'IA ajoutés aux recommandations
    ========================================================= */
 const API="https://tmdbgqvuzngognqixvtx.supabase.co", ANON="sb_publishable_67qHRqiKoT9D4dXYxerq1g_iEEs8LNE";
+// ---------- Langue des résumés : on n'affiche que du français ----------
+// On compte les petits mots très fréquents (le, la, et… contre the, and, el, und…) : simple et fiable sur un paragraphe.
+const FR_W=new Set("le la les des du une et est que qui dans pour pas sur avec elle ils au aux son sa ses cette sont mais par plus leur".split(" "));
+const OT_W=new Set("the and of to is that with his her they was for from who are this el los las del por con y der die und das ist che di della una".split(" "));
+function isFr(t){
+  if(!t) return false;
+  let fr=0, ot=0;
+  for(const w of t.toLowerCase().split(/[^a-zà-ÿœæ]+/)){ if(FR_W.has(w)) fr++; else if(OT_W.has(w)) ot++; }
+  return (fr>=2&&fr>ot*1.2)||(fr>=1&&ot===0);   // même règle que le nettoyage du catalogue
+}
 S.ext=S.ext||{};                       // fiches des livres venus du catalogue (pour les retrouver hors ligne)
 const REMOTE={};                       // résultats de recherche déjà reçus : requête → liste d'identifiants
 // Verdict mémorisé par couverture distante : 1 = vraie image, 0 = image vide (Google renvoie parfois une page toute blanche)
@@ -1838,7 +1848,7 @@ function addExt(r){
   const b=known||{};
   if(r.youth) b.youth=true;
   Object.assign(b,{id:r.id,title:cleanTitle(r.title,r.author),author:r.author||"Auteur inconnu",univ:(r.univ&&r.univ.length?r.univ:[]),sub:r.sub||"",themes:r.themes||[],
-    year:r.year||null,pages:r.pages||null,f,sum:r.summary||r.sum||"",cover:r.cover_url||r.cover||null,ext:true,tagged,pop:r.popularity??b.pop??null,lang:r.lang||b.lang||null});
+    year:r.year||null,pages:r.pages||null,f,sum:isFr(r.summary||r.sum)?(r.summary||r.sum):"",cover:r.cover_url||r.cover||null,ext:true,tagged,pop:r.popularity??b.pop??null,lang:r.lang||b.lang||null});
   b.genre=b.sub||b.univ[0]||"Livre";
   b.ed=b.ed||{gf:{price:0,avail:true},poche:{price:0,avail:true},ebook:{price:0,avail:true},audio:{price:0,avail:false}};
   if(!known){ BOOKS.push(b); BY[b.id]=b; }
@@ -1863,7 +1873,8 @@ function wikiPlot(txt){
 }
 async function loadSummary(b,quiet){
   b._sq=1;
-  const c=SUMC[b.id]; if(c){ b.long=c.s; b.sumSrc=c.src; b.sumUrl=c.url; b._sq=2; return; }
+  const c=SUMC[b.id]; if(c&&!isFr(c.s)){ delete SUMC[b.id]; try{ localStorage.setItem("bm-sum2",JSON.stringify(SUMC)); }catch(e){} }
+  if(SUMC[b.id]){ const c=SUMC[b.id]; b.long=c.s; b.sumSrc=c.src; b.sumUrl=c.url; b._sq=2; return; }
   const tmo=(p,ms=7000)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]);
   // En arrière-plan, on ne redessine que si la fiche de ce livre est ouverte
   const done=()=>{ b._sq=2; const top=T.stack[T.stack.length-1]; if(!quiet||(top&&top.v==="fiche"&&top.id===b.id)) render(); };
@@ -1873,17 +1884,17 @@ async function loadSummary(b,quiet){
     // 1) Base BookMatch (livres du catalogue)
     if(b.ext){ const d=await tmo(fetch(`${API}/rest/v1/books?id=eq.${encodeURIComponent(b.id)}&select=summary,summary_src,isbn13`,{headers:{apikey:ANON}}).then(r=>r.json()));
       if(d&&d[0]){ isbn=isbn||d[0].isbn13||""; const t=d[0].summary||"";
-        if(t.length>=LONG){ putSum(b,t,d[0].summary_src||""); return done(); }
-        if(t&&!b.sum) b.sum=t; } }
+        if(t.length>=LONG&&isFr(t)){ putSum(b,t,d[0].summary_src||""); return done(); }
+        if(t&&!b.sum&&isFr(t)) b.sum=t; } }
     // 2) Notre serveur : présentation de l'éditeur via Google Books (avec la clé), gardée ensuite dans le catalogue
     const fs=await tmo(fetch(`${API}/functions/v1/book-summary?`+new URLSearchParams({id:b.id,t:b.title,a:b.author||"",isbn})).then(r=>r.json()),9000);
-    if(fs&&fs.summary&&fs.summary.length>=LONG-50){ putSum(b,fs.summary,fs.src||"google"); return done(); }
+    if(fs&&fs.summary&&fs.summary.length>=LONG-50&&isFr(fs.summary)){ putSum(b,fs.summary,fs.src||"google"); return done(); }
     // 3) Google Books depuis le téléphone (sans clé : souvent refusé quand le quota partagé est épuisé)
     const gq=isbn?["isbn:"+isbn]:[];
     gq.push(`intitle:"${b.title}"`+(last?` inauthor:${last}`:""));
     for(const q of gq){
       const r=await tmo(fetch("https://www.googleapis.com/books/v1/volumes?maxResults=8&langRestrict=fr&q="+encodeURIComponent(q)).then(r=>r.json()));
-      const ok=v=>v&&v.description&&(q.startsWith("isbn:")||(norm(v.title).includes(nt.slice(0,15))&&(!last||norm((v.authors||[]).join(" ")).includes(last))));
+      const ok=v=>v&&v.description&&isFr(clean(v.description))&&(q.startsWith("isbn:")||(norm(v.title).includes(nt.slice(0,15))&&(!last||norm((v.authors||[]).join(" ")).includes(last))));
       const best=(r&&r.items||[]).map(x=>x.volumeInfo).filter(ok).sort((a,b)=>b.description.length-a.description.length)[0];   // la présentation la plus complète
       if(best&&best.description.length>=LONG-50){ putSum(b,clean(best.description),"google"); return done(); }
     }
@@ -1941,7 +1952,7 @@ async function loadSumOk(){
     }
   }catch(e){}
 }
-const hasSum=b=>SUMOK.has(b.id)||!!b.long||(SUMC[b.id]&&SUMC[b.id].s.length>=150);
+const hasSum=b=>SUMOK.has(b.id)||!!b.long||(SUMC[b.id]&&SUMC[b.id].s.length>=150&&isFr(SUMC[b.id].s));
 loadPool();
 /* =========================================================
    NOUVEAUTÉS DE VOS AUTEURS : vrais livres parus depuis 18 mois (BnF), chez les auteurs du lecteur
@@ -3068,7 +3079,7 @@ const VIEWS={
   fiche(s){
     const b=BY[s.id], e=S.lib[b.id], p=derive(), r=score(b,p), w=why(b,p,r);
     // Livre du catalogue : on va chercher son résumé à l'ouverture de la fiche
-    if(!b._sq&&!(b.long||(b.sum&&b.sum.length>=LONG))) loadSummary(b);
+    if(!b._sq&&!(isFr(b.long)||(b.sum&&b.sum.length>=LONG&&isFr(b.sum)))) loadSummary(b);
     let actions="";
     if(!e) actions=b.future?`<button class="b b-primary" style="flex:1" data-a="follow" data-id="${b.id}">${S.follow.includes(b.id)?"Sortie suivie":"Suivre la sortie"}</button>`:`<button class="b b-primary" style="flex:1" data-a="wish" data-id="${b.id}">Ajouter aux envies</button><button class="b b-ghost" data-a="ficheMore" data-id="${b.id}">Autres</button>`;
     else if(e.status==="envie") actions=`<button class="b b-primary" style="flex:1" data-a="editions" data-id="${b.id}">Où l'acheter</button><button class="b b-ghost" data-a="haveIt" data-id="${b.id}">Je l'ai</button>`;
@@ -3085,7 +3096,7 @@ const VIEWS={
       ${e?(e.status==="envie"?`<button class="tag" data-a="haveIt" data-id="${b.id}" aria-label="Envie : ranger ce livre dans ma bibliothèque" style="margin-top:12px;height:28px;font-size:13px;display:inline-flex;align-items:center;gap:4px">Envie${ico("chev","ico tag-chev")}</button>`:`<span class="tag" style="margin-top:12px;cursor:default;height:28px;font-size:13px">${esc(statusLine(b.id))}</span>`):""}</div>
       <div class="pad" style="position:relative;padding-top:24px;display:flex;flex-direction:column;gap:24px">
         ${!e||e.status==="envie"?`<section class="ai">${AIMARK("Pourquoi ce livre")}<p class="ai-lead">${compatLabel(r.t)}</p><p class="t-body">${esc(whyShown(b,p,w))}</p>${w.src.length?`<div class="row-src">${w.src.map(id=>cover(BY[id],22,4)).join("")}<span class="t-foot muted">D'après ${w.src.length} livre${w.src.length>1?"s":""} de votre bibliothèque</span></div>`:""}</section>`:review}
-        <section style="display:flex;flex-direction:column;gap:8px"><h2 class="t-head">Résumé</h2>${(()=>{ const t=b.long||b.sum||"", open=T.sumOpen===b.id, cut=t.length>700&&!open;
+        <section style="display:flex;flex-direction:column;gap:8px"><h2 class="t-head">Résumé</h2>${(()=>{ const t=[b.long,b.sum].find(isFr)||"", open=T.sumOpen===b.id, cut=t.length>700&&!open;
           if(!t) return `<p class="t-body"><span class="muted">${b._sq===1?"Recherche du résumé…":"Pas encore de résumé pour ce livre."}</span></p>`;
           return `<p class="t-body" style="white-space:pre-line">${esc(cut?t.slice(0,650).replace(/\s+\S*$/,"")+"…":t)}</p>${cut?`<button class="b b-text" data-a="sumMore" data-id="${b.id}" style="align-self:flex-start;padding:0;min-height:44px">Lire la suite</button>`:""}${!b.long&&b._sq===1?`<p class="t-foot muted">Recherche d'un résumé plus complet…</p>`:""}`; })()}${b.sumSrc==="wikipedia"?`<p class="t-foot muted" style="font-size:12px">Source : <a href="${esc(b.sumUrl||"https://fr.wikipedia.org/wiki/"+encodeURIComponent(b.title))}" target="_blank" rel="noopener" style="color:inherit">Wikipédia</a>, licence CC BY-SA.</p>`:b.sumSrc==="google"?`<p class="t-foot muted" style="font-size:12px">Source : Google Books (présentation de l'éditeur).</p>`:""}<div class="tags" style="margin-top:4px">${b.themes.map(t=>`<span class="t-foot muted" style="padding:4px 8px;border:1px solid var(--hairline);border-radius:10px">${esc(t)}</span>`).join("")}</div></section>
         <div class="group"><button class="row" data-a="editions" data-id="${b.id}"><span>Où l'acheter</span><span class="r">${b.future?"À paraître":"Libraires et sites"}${ico("chev","chev")}</span></button></div>
