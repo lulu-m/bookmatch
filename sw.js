@@ -1,6 +1,6 @@
 // BOOKMATCH — service worker : l'app s'ouvre vite, et même hors connexion
 // Changer VERSION à chaque mise en ligne force la mise à jour chez les lecteurs.
-const VERSION = "bm-v68";
+const VERSION = "bm-v69";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192-v4.png", "icons/apple-touch-icon-v4.png",
   ...Array.from({ length: 10 }, (_, n) => `sprites/s${n}.jpg`)];
 
@@ -40,4 +40,25 @@ self.addEventListener("fetch", (e) => {
       return r;
     }).catch(() => hit)));
   }
+});
+
+// ---------- Notifications ----------
+// Réception : on affiche la notification envoyée par le serveur (titre, texte, page à ouvrir)
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(d.title || "BookMatch", {
+    body: d.body || "", tag: d.tag || "bookmatch", data: { url: d.url || "./" },
+    icon: "icons/icon-192-v4.png", badge: "icons/icon-192-v4.png"
+  }));
+});
+// Toucher la notification : on rouvre l'app (ou on la ramène au premier plan) sur la bonne page
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data && e.notification.data.url || "./", self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    const open = list.find((c) => c.url.startsWith(self.registration.scope));
+    if (open) { open.postMessage({ bmOpen: url }); return open.focus(); }
+    return self.clients.openWindow(url);
+  }));
 });

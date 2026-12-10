@@ -1678,7 +1678,7 @@ function sbInit(){
       try{ localStorage.removeItem("bm-auth"); localStorage.setItem("bm-auth-epoch",AUTH_EPOCH); }catch(e){}
     }
     const {data}=await SB.auth.getSession();
-    USER=(data.session&&data.session.user)||null; AUTH="ready"; if(USER){ markAccount(); pullProfile(); } render();
+    USER=(data.session&&data.session.user)||null; AUTH="ready"; if(USER){ markAccount(); pullProfile(); pushSync(); } render();
   })().catch(()=>{ AUTH="off"; render(); });
   // Connexion par le lien de l'e-mail : on ferme la fenêtre, on récupère le profil et on nettoie l'adresse
   SB.auth.onAuthStateChange((ev,s)=>{
@@ -1693,6 +1693,87 @@ function sbInit(){
   });
 }
 window.addEventListener("load",sbInit);
+
+/* =========================================================
+   NOTIFICATIONS « Nouveautés de vos auteurs »
+   - Le lecteur active l'interrupteur dans Profil › Notifications
+   - Le téléphone fournit une « adresse de notification », gardée dans Supabase (table push_subs)
+   - Chaque matin, le serveur (fonction push-news) cherche les nouveautés et envoie la notification
+   ========================================================= */
+const VAPID="BNXzGX9KPzWnqW1Dqst5_IMa-SwZI-Xu1WQzNuwb09Ov38Q3Tyfz7haZPcehDc3D59W_JICf_7ToiOvHnti-Iak";   // clé publique (sans risque à montrer)
+const PUSH={on:(()=>{ try{ return localStorage.getItem("bm-push")==="1"; }catch(e){ return false; } })(),busy:false};
+const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+const installed=()=>navigator.standalone===true||matchMedia("(display-mode: standalone)").matches;
+const setPushOn=v=>{ PUSH.on=v; try{ localStorage.setItem("bm-push",v?"1":"0"); }catch(e){} };
+// État affiché dans le Profil : on, off, à installer d'abord, refusé, ou impossible
+function pushState(){
+  if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window)) return isIOS&&!installed()?"install":"unsupported";
+  if(Notification.permission==="denied") return "denied";
+  return PUSH.on&&Notification.permission==="granted"?"on":"off";
+}
+// La clé publique est en base64 « web » : le navigateur la veut en octets
+function b64bytes(b64){ const s=atob((b64+"=".repeat((4-b64.length%4)%4)).replace(/-/g,"+").replace(/_/g,"/")); return Uint8Array.from(s,c=>c.charCodeAt(0)); }
+// Les auteurs surveillés : ceux de la section « Nouveautés de vos auteurs », gardés dans le profil du compte
+function pushAuthors(au){
+  if(!PUSH.on||!au||!au.names) return;
+  const n=au.names.slice(0,10);
+  if(n.join("|")!==(S.pushAuthors||[]).join("|")){ S.pushAuthors=n; save(); }
+}
+// Enregistre l'adresse de notification de ce téléphone dans le compte connecté
+async function pushSave(sub){
+  const j=sub.toJSON();
+  const {error}=await SB.from("push_subs").upsert({endpoint:j.endpoint,user_id:USER.id,p256dh:j.keys.p256dh,auth:j.keys.auth});
+  if(error) throw error;
+}
+async function pushOn(){
+  // 1. Demander l'autorisation (doit venir d'un toucher du lecteur)
+  const perm=await Notification.requestPermission();
+  if(perm!=="granted"){ setPushOn(false); toast(perm==="denied"?"Notifications refusées":"Notifications non activées"); return; }
+  // 2. Obtenir l'adresse de notification du téléphone, puis la garder dans le compte
+  const reg=await navigator.serviceWorker.ready;
+  const sub=(await reg.pushManager.getSubscription())||(await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64bytes(VAPID)}));
+  await pushSave(sub);
+  setPushOn(true);
+  pushAuthors(safe(()=>myAuthors([])));
+  // 3. Notification de bienvenue, pour vérifier tout de suite que ça marche
+  const {data}=await SB.auth.getSession();
+  fetch(`${API}/functions/v1/push-news`,{method:"POST",headers:{"Content-Type":"application/json",apikey:ANON,Authorization:"Bearer "+((data.session&&data.session.access_token)||"")},body:JSON.stringify({mode:"test"})}).catch(()=>{});
+  toast("Notifications activées");
+}
+async function pushOff(){
+  setPushOn(false);
+  try{
+    const reg=await navigator.serviceWorker.ready, sub=await reg.pushManager.getSubscription();
+    if(sub){ if(SB&&USER) await SB.from("push_subs").delete().eq("endpoint",sub.endpoint); await sub.unsubscribe(); }
+  }catch(e){}
+}
+// Au démarrage connecté : on rattache l'adresse de ce téléphone au compte (utile après un changement de compte)
+async function pushSync(){
+  if(!PUSH.on||!SB||!USER||!("PushManager" in window)) return;
+  try{
+    if(Notification.permission!=="granted"){ setPushOn(false); return; }
+    const reg=await navigator.serviceWorker.ready, sub=await reg.pushManager.getSubscription();
+    if(sub) await pushSave(sub); else setPushOn(false);
+  }catch(e){}
+}
+// Toucher une notification : ouvrir la fiche du livre, ou la section des nouveautés
+const PENDING={url:/[?&](book|news)=/.test(location.search)?location.href:null};
+if(PENDING.url) history.replaceState(null,"",location.pathname);
+async function openFromUrl(url){
+  const q=new URL(url,location.href).searchParams, id=q.get("book");
+  if(id){
+    if(!BY[id]&&SB){ try{ const {data}=await SB.from("books").select("*").eq("id",id).maybeSingle(); if(data) addExt(data); }catch(e){} }
+    if(BY[id]){ T.tab="decouvrir"; T.stack=[]; T.sheet=null; push("fiche",{id}); return; }
+  }
+  A.goDisc({to:"nwT"});
+}
+if("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message",e=>{ if(e.data&&e.data.bmOpen) openFromUrl(e.data.bmOpen); });
+// Ouverture de l'app depuis une notification : on attend que l'app et le compte soient prêts
+(function waitOpen(n){
+  if(!PENDING.url) return;
+  if(typeof S!=="undefined"&&S.mode==="app"&&USER&&BOOKS.length){ const u=PENDING.url; PENDING.url=null; openFromUrl(u); return; }
+  if(n<60) setTimeout(()=>waitOpen(n+1),500);
+})(0);
 // À la connexion : on récupère le profil du compte (ou on y envoie celui du téléphone s'il est plus récent)
 // Remet l'app à zéro sur ce téléphone (les données restent dans le compte)
 function resetLocal(){ S=fresh(); S.ext={}; try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){} Object.assign(T,{tab:"decouvrir",stack:[],sheet:null}); T.acc={step:firstStep(),email:"",pw:"",code:"",busy:false,err:""}; }
@@ -2742,7 +2823,7 @@ function vDiscover(){
   const pistes=[...(disc?[disc.u]:[]),...otherU.filter(u=>!disc||u!==disc.u)].slice(0,5);
   const moods=profileMoods(list);
   const others=seeded(list.slice(1,15),T.seed).filter(x=>!disc||x.b.id!==disc.b.id).slice(0,8);
-  const au=safe(()=>myAuthors(list))||{names:[],src:{},mine:false}; safe(()=>loadNews(au.names)); const news=safe(()=>newsSection(au,p))||"";
+  const au=safe(()=>myAuthors(list))||{names:[],src:{},mine:false}; safe(()=>loadNews(au.names)); safe(()=>pushAuthors(au)); const news=safe(()=>newsSection(au,p))||"";
   const missing=Object.entries(comp.parts).filter(([,v])=>v<1).map(([k])=>k);
   const missLabel={A:"vos univers",B:"vos préférences d'écriture",C:"vos humeurs favorites",D:"vos habitudes de lecture",E:"quelques avis de lecture",F:"vos formats préférés"};
   return `<div class="scroll ${(T.sq||"").trim()?"has-q":""}" data-scroll="disc"><div class="pad">${largeHead("Découvrir")}
@@ -2818,6 +2899,16 @@ function catSummaries(){
   ];
 }
 function catRows(){ return `<div class="group">${catSummaries().map(([v,t,s,c])=>`<button class="row" data-a="pushEd" data-v="${v}" style="min-height:62px"><span style="display:flex;flex-direction:column;gap:4px;min-width:0"><span>${t}</span><span class="t-foot muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s)}</span></span><span class="r">${c>=1?`<svg class="ico" viewBox="0 0 24 24" style="color:var(--success);width:18px;height:18px" aria-label="Complet">${I.check}</svg>`:""}${ico("chev","chev")}</span></button>`).join("")}</div>`; }
+// Ligne « Nouveautés de vos auteurs » : interrupteur, ou explication si ce n'est pas encore possible
+function pushRow(){
+  const st=pushState();
+  const txt=(t,s)=>`<span style="display:flex;flex-direction:column;gap:1px;min-width:0"><span>${t}</span><span class="t-foot muted">${s}</span></span>`;
+  if(st==="install") return `<div class="group"><div class="row" style="cursor:default">${txt("Nouveautés de vos auteurs","Ajoutez d'abord BookMatch à votre écran d'accueil : dans Safari, Partager › Sur l'écran d'accueil.")}</div></div>`;
+  if(st==="unsupported") return `<div class="group"><div class="row" style="cursor:default">${txt("Nouveautés de vos auteurs","Ce navigateur ne permet pas les notifications.")}</div></div>`;
+  if(st==="denied") return `<div class="group"><div class="row" style="cursor:default">${txt("Nouveautés de vos auteurs","Notifications refusées. Autorisez-les dans Réglages › Notifications › BookMatch.")}</div></div>`;
+  const on=st==="on";
+  return `<div class="group"><div class="row" style="cursor:default;min-height:62px">${txt("Nouveautés de vos auteurs","Une notification quand un de vos auteurs sort un livre")}<button class="switch" role="switch" aria-checked="${on}" aria-label="Nouveautés de vos auteurs" data-a="pushToggle" ${PUSH.busy?"disabled":""}></button></div></div>`;
+}
 function vProfile(){
   const p=derive(), {want,avoid}=lists(p), comp=completion();
   const srcTxt=(k,v)=>v.decl&&v.src.length?"déclaré + appris":v.decl?"déclaré":"appris";
@@ -2831,6 +2922,7 @@ function vProfile(){
       ${want.slice(0,5).map(([k,v])=>`<button class="row" data-a="trait" data-k="${k}"><span style="display:flex;flex-direction:column;gap:1px"><span>${FEAT[k].pos}</span><span class="t-foot muted">Recherché · ${srcTxt(k,v)}</span></span><span class="r">${meterHtml(v.s)}${ico("chev","chev")}</span></button>`).join("")}
       ${avoid.slice(0,4).map(([k,v])=>`<button class="row" data-a="trait" data-k="${k}"><span style="display:flex;flex-direction:column;gap:1px"><span>${FEAT[k].neg}</span><span class="t-foot muted">Évité · ${srcTxt(k,v)}</span></span><span class="r">${meterHtml(v.s,true)}${ico("chev","chev")}</span></button>`).join("")}</div>
       <p class="t-foot muted" style="margin:8px 16px 0">Touchez une ligne pour voir d'où elle vient, ou la corriger.</p>`:""}
+    ${USER?`<h2 class="label group-title">Notifications</h2>${pushRow()}`:""}
     <h2 class="label group-title">Compte</h2>
     <div class="group">${USER?`<div class="row" style="cursor:default"><span style="display:flex;flex-direction:column;gap:1px"><span>${esc(USER.email||"")}</span><span class="t-foot muted">Connecté · profil sauvegardé sur tous vos appareils</span></span></div>
       <button class="row" data-a="logout"><span>Se déconnecter</span></button>
@@ -3514,6 +3606,7 @@ const A={
     T.delAsk=false;
     const {error}=await SB.rpc("delete_my_account");
     if(error){ toast("La suppression a échoué. Réessayez."); render(); return; }
+    await pushOff();
     try{ await SB.auth.signOut(); }catch(e){} USER=null; resetLocal(); toast("Votre compte a été supprimé"); render();
   },
   // Connexion par mot de passe ; si le compte n'existe pas, on le crée (sans e-mail) puis on connecte
@@ -3570,8 +3663,16 @@ const A={
   accForgot(){ Object.assign(T.acc,{step:"email",code:"",err:""}); render(); },
   accPwBack(){ Object.assign(T.acc,{step:"pw",err:""}); render(); },
   accBack(){ Object.assign(T.acc,{step:"email",code:"",err:""}); render(); },
+  async pushToggle(){
+    if(PUSH.busy) return; PUSH.busy=true;
+    const wasOn=pushState()==="on";
+    try{ if(wasOn){ await pushOff(); toast("Notifications désactivées"); } else await pushOn(); }
+    catch(e){ console.error(e); setPushOn(false); toast("Impossible d'activer les notifications. Réessayez."); }
+    PUSH.busy=false; render();
+  },
   async logout(){
     clearTimeout(_push);
+    await pushOff();   // ce téléphone ne reçoit plus les notifications de ce compte
     try{ await SB.from("profiles").upsert({user_id:USER.id,data:S,updated_at:new Date(S.updatedAt||Date.now()).toISOString()}); }catch(e){}
     try{ await SB.auth.signOut(); }catch(e){}
     USER=null; resetLocal(); toast("Vous êtes déconnecté"); render();
